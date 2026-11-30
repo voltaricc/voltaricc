@@ -48,12 +48,17 @@ export default function LibraryPage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-black text-white pt-28 md:pt-32 pb-40">
+    <main className="min-h-screen bg-black text-white pt-24 md:pt-28 pb-40">
       <Header />
 
-      <div className="max-w-7xl mx-auto px-4 md:px-10 pt-8 space-y-6">
+      <div className="max-w-7xl mx-auto px-4 md:px-10 space-y-6">
         <div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">My Library</h1>
+          <h1
+            className="text-2xl md:text-3xl font-bold tracking-tight"
+            style={{ fontFamily: "'YouTube Sans', sans-serif" }}
+          >
+            My Library
+          </h1>
           <p className="text-xs md:text-sm text-neutral-400 mt-1">
             Your saved movies and TV shows.
           </p>
@@ -63,7 +68,9 @@ export default function LibraryPage() {
           <p className="text-neutral-400 text-sm">Loading your library...</p>
         ) : watchlist.length === 0 ? (
           <div className="w-full py-24 flex flex-col items-center justify-center text-center space-y-3 bg-neutral-950/50 rounded-2xl border border-neutral-900">
-            <p className="text-neutral-400 text-sm">Your list is empty. Add titles from any movie or show page!</p>
+            <p className="text-neutral-400 text-sm">
+              Your list is empty. Add titles from any movie or show page!
+            </p>
             <Link
               href="/"
               className="bg-white text-black font-bold px-5 py-2.5 rounded-xl text-xs hover:bg-neutral-200 transition"
@@ -96,8 +103,11 @@ export default function LibraryPage() {
                     </div>
                   )}
                 </div>
+
                 <div className="p-3">
-                  <p className="text-xs font-semibold text-white line-clamp-1">{item.title}</p>
+                  <p className="text-xs font-semibold text-white line-clamp-1">
+                    {item.title}
+                  </p>
                   <p className="text-[10px] text-neutral-400 mt-0.5">
                     ★ {item.vote_average?.toFixed(1) || 'N/A'}
                   </p>
