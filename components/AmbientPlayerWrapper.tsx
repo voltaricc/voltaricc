@@ -1,7 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { makeKey, readHistory } from '@/lib/watchHistory';
+
+const emptySubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 interface AmbientPlayerWrapperProps {
   embedUrl: string;
@@ -20,9 +24,84 @@ const DEFAULT_PALETTE = [
   'rgb(59, 130, 246)',  // Bright blue
 ];
 
-// Converts an "rgb(r, g, b)" string into "rgba(r, g, b, alpha)" for radial gradients
-function toRgba(rgb: string, alpha: number): string {
-  return rgb.replace('rgb(', 'rgba(').replace(')', `, ${alpha})`);
+function toRgba(rgb: string | undefined, alpha: number): string {
+  const safeRgb =
+    typeof rgb === 'string' && rgb.startsWith('rgb(') ? rgb : DEFAULT_PALETTE[0];
+  return safeRgb.replace('rgb(', 'rgba(').replace(')', `, ${alpha})`);
+}
+
+function buildAmbientGradient(primary: string, secondary: string): string {
+  return `
+    radial-gradient(ellipse 34% 40% at 35% 44%, ${toRgba(primary, 0.8)} 0%, ${toRgba(primary, 0.35)} 48%, transparent 100%),
+    radial-gradient(ellipse 34% 40% at 65% 56%, ${toRgba(secondary, 0.76)} 0%, ${toRgba(secondary, 0.32)} 48%, transparent 100%)
+  `;
+}
+
+function isFromPlayerFrame(
+  source: MessageEventSource | null,
+  iframeWin: Window | null
+): boolean {
+  if (!iframeWin || !source) return true;
+  if (source === iframeWin) return true;
+
+  try {
+    let current = source as Window;
+    for (let i = 0; i < 5; i++) {
+      const parent = current.parent;
+      if (!parent || parent === current) break;
+      if (parent === iframeWin) return true;
+      current = parent;
+    }
+  } catch {
+    // Allow non-self-origin messages if cross-origin parent traversal is blocked
+    return true;
+  }
+
+  return false;
+}
+
+// Normalises string or nested object postMessage payloads into a common shape
+function parsePlayerMessage(rawData: unknown): {
+  eventName: string;
+  currentTime?: number;
+  type?: string;
+} | null {
+  try {
+    const parsed =
+      typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    const record = parsed as Record<string, unknown>;
+    if (record.type === 'MEDIA_DATA') return { eventName: '', type: 'MEDIA_DATA' };
+
+    const nestedSource =
+      record.data && typeof record.data === 'object'
+        ? (record.data as Record<string, unknown>)
+        : record.payload && typeof record.payload === 'object'
+          ? (record.payload as Record<string, unknown>)
+          : null;
+
+    const nested = nestedSource ? { ...record, ...nestedSource } : record;
+
+    const eventName = String(
+      nested.event || nested.type || nested.state || nested.action || ''
+    ).toLowerCase();
+
+    let currentTime: number | undefined;
+    if (typeof nested.currentTime === 'number' && Number.isFinite(nested.currentTime)) {
+      currentTime = nested.currentTime;
+    } else if (
+      typeof nested.currentTime === 'string' &&
+      nested.currentTime.trim() !== ''
+    ) {
+      const numericTime = Number(nested.currentTime);
+      if (Number.isFinite(numericTime)) currentTime = numericTime;
+    }
+
+    return { eventName, currentTime, type: String(record.type || '') };
+  } catch {
+    return null;
+  }
 }
 
 export default function AmbientPlayerWrapper({
@@ -34,19 +113,16 @@ export default function AmbientPlayerWrapper({
   season,
   episode,
 }: AmbientPlayerWrapperProps) {
-  const [palette, setPalette] = useState<string[]>(DEFAULT_PALETTE);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [phase, setPhase] = useState(0);
-  const [pulseBoost, setPulseBoost] = useState(false);
-  const [resolvedUrl, setResolvedUrl] = useState(embedUrl);
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    getClientSnapshot,
+    getServerSnapshot
+  );
 
-  const lastPhaseTickRef = useRef(0);
-
-  // 1. Append saved &progress={seconds} to vidy.st URL if user previously watched this title
-  useEffect(() => {
-    if (!mediaId || !mediaType) {
-      setResolvedUrl(embedUrl);
-      return;
+  // 1. Append saved &progress={seconds} when resuming an in-progress title/episode
+  const resolvedUrl = useMemo(() => {
+    if (!isClient || !mediaId || !mediaType) {
+      return embedUrl;
     }
 
     try {
@@ -67,158 +143,439 @@ export default function AmbientPlayerWrapper({
       ) {
         const url = new URL(embedUrl);
         url.searchParams.set('progress', String(Math.floor(saved.currentTime)));
-        setResolvedUrl(url.toString());
-        return;
+        return url.toString();
       }
     } catch {
-      // Fall back to base embedUrl if parsing fails
+      // Fall back to base embedUrl if URL parsing fails
     }
 
-    setResolvedUrl(embedUrl);
-  }, [embedUrl, mediaId, mediaType, season, episode]);
+    return embedUrl;
+  }, [isClient, embedUrl, mediaId, mediaType, season, episode]);
 
-  // 2. Sample an 8x8 grid from the TMDB artwork to pick vivid colours for the glow
+  const [paletteState, setPaletteState] = useState<{
+    imagePath: string | null | undefined;
+    colors: string[];
+  }>({
+    imagePath: null,
+    colors: DEFAULT_PALETTE,
+  });
+
+  const [playback, setPlayback] = useState<{
+    url: string;
+    isPlaying: boolean;
+    phase: number;
+    prevPhase: number;
+    pulseBoost: boolean;
+  }>({
+    url: '',
+    isPlaying: false,
+    phase: 0,
+    prevPhase: 0,
+    pulseBoost: false,
+  });
+
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const lastPhaseTickRef = useRef(0);
+  const lastPhaseMediaTimeRef = useRef<number | null>(null);
+  const lastNativeTimeUpdateRef = useRef(0);
+  const pulseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [miniMode, setMiniMode] = useState(false);
+
+  const safePalette =
+    imagePath && paletteState.imagePath === imagePath && paletteState.colors.length > 0
+      ? paletteState.colors
+      : DEFAULT_PALETTE;
+  const isPlaying = playback.url === resolvedUrl ? Boolean(playback.isPlaying) : false;
+  const phase =
+    playback.url === resolvedUrl && Number.isFinite(playback.phase)
+      ? Math.max(0, Math.trunc(playback.phase))
+      : 0;
+  const prevPhase =
+    playback.url === resolvedUrl && Number.isFinite(playback.prevPhase)
+      ? Math.max(0, Math.trunc(playback.prevPhase))
+      : phase;
+  const pulseBoost = playback.url === resolvedUrl ? Boolean(playback.pulseBoost) : false;
+
+  // Reset timer refs whenever the active stream URL changes
+  useEffect(() => {
+    lastPhaseTickRef.current = 0;
+    lastPhaseMediaTimeRef.current = null;
+    lastNativeTimeUpdateRef.current = 0;
+
+    if (pulseTimeoutRef.current) {
+      clearTimeout(pulseTimeoutRef.current);
+      pulseTimeoutRef.current = null;
+    }
+  }, [resolvedUrl]);
+
+  // 2. Sample artwork colours safely with cancellation and fallback reset
   useEffect(() => {
     if (!imagePath) return;
 
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'Anonymous';
     img.src = `https://image.tmdb.org/t/p/w300${imagePath}`;
 
     img.onload = () => {
+      if (cancelled) return;
       try {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return;
+        if (!ctx) {
+          setPaletteState({ imagePath, colors: DEFAULT_PALETTE });
+          return;
+        }
 
-        canvas.width = 8;
-        canvas.height = 8;
-        ctx.drawImage(img, 0, 0, 8, 8);
+        canvas.width = 16;
+        canvas.height = 16;
+        ctx.drawImage(img, 0, 0, 16, 16);
 
-        const data = ctx.getImageData(0, 0, 8, 8).data;
-        const extracted: string[] = [];
+        const data = ctx.getImageData(0, 0, 16, 16).data;
+        const candidates: { r: number; g: number; b: number; score: number }[] = [];
 
         for (let i = 0; i < data.length; i += 4) {
           const r = data[i];
           const g = data[i + 1];
           const b = data[i + 2];
-
           const brightness = r + g + b;
           const saturation = Math.max(r, g, b) - Math.min(r, g, b);
 
-          // Keep reasonably lit, colourful pixels so the ambient glow pops
-          if (brightness > 65 && brightness < 720 && saturation > 18) {
-            extracted.push(`rgb(${r}, ${g}, ${b})`);
+          if (brightness > 60 && brightness < 725 && saturation > 15) {
+            candidates.push({ r, g, b, score: saturation + brightness * 0.15 });
           }
         }
 
-        if (extracted.length >= 3) {
-          const step = Math.max(1, Math.floor(extracted.length / 8));
-          const sampled = extracted.filter((_, idx) => idx % step === 0).slice(0, 8);
-          setPalette(sampled);
+        // Prioritize vivid pixels and pick distinct colours so phase shifts are visible
+        candidates.sort((a, b) => b.score - a.score);
+        const picked: typeof candidates = [];
+        for (const c of candidates) {
+          const isDistinct = picked.every(
+            (p) =>
+              Math.abs(p.r - c.r) + Math.abs(p.g - c.g) + Math.abs(p.b - c.b) >= 65
+          );
+          if (isDistinct) {
+            picked.push(c);
+            if (picked.length === 8) break;
+          }
+        }
+
+        const sampled =
+          picked.length >= 2
+            ? picked.map((c) => `rgb(${c.r}, ${c.g}, ${c.b})`)
+            : candidates.slice(0, 8).map((c) => `rgb(${c.r}, ${c.g}, ${c.b})`);
+
+        if (sampled.length >= 2) {
+          setPaletteState({ imagePath, colors: sampled });
+        } else {
+          setPaletteState({ imagePath, colors: DEFAULT_PALETTE });
         }
       } catch {
-        // Keep current palette if canvas read is restricted
+        if (!cancelled) setPaletteState({ imagePath, colors: DEFAULT_PALETTE });
       }
+    };
+
+    img.onerror = () => {
+      if (!cancelled) setPaletteState({ imagePath, colors: DEFAULT_PALETTE });
+    };
+
+    return () => {
+      cancelled = true;
     };
   }, [imagePath]);
 
-  // Reset playback state and colour cycle phase when switching media or episodes
+  // 3. Listen to player postMessage events (objects or JSON strings)
   useEffect(() => {
-    setIsPlaying(false);
-    setPhase(0);
-  }, [embedUrl]);
+    const triggerPulse = () => {
+      setPlayback((prev) => ({
+        ...(prev.url === resolvedUrl ? prev : { phase: 0, prevPhase: 0 }),
+        url: resolvedUrl,
+        isPlaying: true,
+        pulseBoost: true,
+      }));
+      if (pulseTimeoutRef.current) clearTimeout(pulseTimeoutRef.current);
+      pulseTimeoutRef.current = setTimeout(() => {
+        setPlayback((prev) =>
+          prev.url === resolvedUrl ? { ...prev, pulseBoost: false } : prev
+        );
+        pulseTimeoutRef.current = null;
+      }, 600);
+    };
 
-  // 3. Sync glow intensity and colour phase with vidy.st / player postMessage events
-  useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      if (typeof event.data !== 'string') return;
-      if (!event.data.includes('"event"')) return;
+      if (event.origin === window.location.origin) return;
 
+      const iframeWin = iframeRef.current?.contentWindow ?? null;
+      if (!isFromPlayerFrame(event.source, iframeWin)) return;
+
+      const parsed = parsePlayerMessage(event.data);
       try {
-        const payload = JSON.parse(event.data);
-        if (payload.type === 'MEDIA_DATA') return;
-
-        switch (payload.event) {
-          case 'play':
-            setIsPlaying(true);
-            setPulseBoost(true);
-            setTimeout(() => setPulseBoost(false), 600);
-            break;
-
-          case 'pause':
-          case 'ended':
-            setIsPlaying(false);
-            break;
-
-          case 'timeupdate': {
-            setIsPlaying(true);
-            const now = Date.now();
-            if (now - lastPhaseTickRef.current >= 2200) {
-              lastPhaseTickRef.current = now;
-              setPhase((prev) => (prev + 1) % palette.length);
-            }
-            break;
-          }
+        if (localStorage.getItem('voltarix_debug_player') === '1') {
+          console.debug('[AmbientPlayerWrapper] postMessage:', {
+            origin: event.origin,
+            raw: event.data,
+            parsed,
+          });
         }
       } catch {
-        // Ignore non-JSON messages
+        // Ignore storage access errors in restricted contexts
+      }
+      if (!parsed || parsed.type === 'MEDIA_DATA') return;
+
+      const { eventName, currentTime } = parsed;
+
+      if (eventName === 'play' || eventName === 'playing' || eventName === 'resume') {
+        triggerPulse();
+      } else if (
+        eventName === 'pause' ||
+        eventName === 'paused' ||
+        eventName === 'ended' ||
+        eventName === 'complete' ||
+        eventName === 'waiting' ||
+        eventName === 'buffering' ||
+        eventName === 'seeking'
+      ) {
+        setPlayback((prev) => ({
+          ...(prev.url === resolvedUrl
+            ? prev
+            : { phase: 0, prevPhase: 0, pulseBoost: false }),
+          url: resolvedUrl,
+          isPlaying: false,
+        }));
+      } else if (
+        eventName === 'timeupdate' ||
+        eventName === 'progress' ||
+        eventName === 'time'
+      ) {
+        const now = Date.now();
+        lastNativeTimeUpdateRef.current = now;
+
+        const mediaDelta =
+          typeof currentTime === 'number' && lastPhaseMediaTimeRef.current !== null
+            ? Math.abs(currentTime - lastPhaseMediaTimeRef.current)
+            : 2.5;
+
+        const shouldAdvancePhase =
+          mediaDelta >= 1.5 && now - lastPhaseTickRef.current >= 2200;
+
+        if (shouldAdvancePhase) {
+          lastPhaseTickRef.current = now;
+          if (typeof currentTime === 'number') {
+            lastPhaseMediaTimeRef.current = currentTime;
+          }
+        } else if (
+          typeof currentTime === 'number' &&
+          lastPhaseMediaTimeRef.current === null
+        ) {
+          lastPhaseMediaTimeRef.current = currentTime;
+        }
+
+        setPlayback((prev) => {
+          const base =
+            prev.url === resolvedUrl
+              ? prev
+              : { phase: 0, prevPhase: 0, pulseBoost: false };
+          const currentPhase = Number.isFinite(base.phase) ? base.phase : 0;
+          const currentPrevPhase = Number.isFinite(base.prevPhase)
+            ? base.prevPhase
+            : currentPhase;
+          return {
+            ...base,
+            url: resolvedUrl,
+            isPlaying: true,
+            prevPhase: shouldAdvancePhase ? currentPhase : currentPrevPhase,
+            phase: shouldAdvancePhase ? currentPhase + 1 : currentPhase,
+          };
+        });
       }
     };
 
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [palette.length]);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      if (pulseTimeoutRef.current) {
+        clearTimeout(pulseTimeoutRef.current);
+        pulseTimeoutRef.current = null;
+      }
+    };
+  }, [resolvedUrl]);
 
-  const primaryColor = palette[phase % palette.length];
-  const secondaryColor = palette[(phase + 2) % palette.length];
+  // Fallback phase cycle when player reports play/pause without frequent timeupdate events
+  useEffect(() => {
+    if (!isPlaying || safePalette.length <= 1) return;
+
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      const now = Date.now();
+      if (now - lastNativeTimeUpdateRef.current < 3000) return;
+      if (now - lastPhaseTickRef.current < 2200) return;
+
+      lastPhaseTickRef.current = now;
+      setPlayback((prev) => {
+        if (prev.url !== resolvedUrl || !prev.isPlaying) return prev;
+        const currentPhase = Number.isFinite(prev.phase) ? prev.phase : 0;
+        return {
+          ...prev,
+          prevPhase: currentPhase,
+          phase: currentPhase + 1,
+        };
+      });
+    }, 2500);
+
+    return () => clearInterval(timer);
+  }, [isPlaying, resolvedUrl, safePalette.length]);
+
+  const secondaryOffset = safePalette.length > 2 ? 2 : 1;
+  const getColorsForPhase = (step: number) => {
+    const safeStep = Number.isFinite(step) ? Math.max(0, Math.trunc(step)) : 0;
+    return {
+      primary: safePalette[safeStep % safePalette.length] ?? DEFAULT_PALETTE[0],
+      secondary:
+        safePalette[(safeStep + secondaryOffset) % safePalette.length] ??
+        DEFAULT_PALETTE[1],
+    };
+  };
+
+  const activeColors = getColorsForPhase(phase);
+  const showLayerB = phase % 2 === 1;
+  const layerAColors = getColorsForPhase(showLayerB ? prevPhase : phase);
+  const layerBColors = getColorsForPhase(showLayerB ? phase : prevPhase);
 
   return (
-    <div className="relative">
-      {/* Wide, Edge-Free Radial Ambient Glow (High intensity near player, transparent by 74%) */}
-      <div
-        aria-hidden="true"
-        style={{
-          transform: 'translate3d(0, 0, 0)',
-          willChange: 'opacity, transform',
-          background: `
-            radial-gradient(ellipse 56% 52% at 28% 35%, ${toRgba(primaryColor, 0.82)} 0%, ${toRgba(primaryColor, 0.38)} 45%, transparent 74%),
-            radial-gradient(ellipse 56% 52% at 72% 65%, ${toRgba(secondaryColor, 0.78)} 0%, ${toRgba(secondaryColor, 0.34)} 45%, transparent 74%)
-          `,
-        }}
-        className={`pointer-events-none select-none absolute -inset-24 md:-inset-32 transition-all duration-700 ease-out ${
-          isPlaying
-            ? pulseBoost
-              ? 'opacity-100 scale-[1.04]'
-              : 'opacity-100 scale-100'
-            : 'opacity-65 scale-[0.99]'
-        }`}
-      />
+    <div>
+      <div className="relative">
+        {/* Wide, Edge-Free Radial Ambient Glow (dual-layer GPU crossfade) */}
+        <div
+          aria-hidden="true"
+          style={{ transform: 'translate3d(0, 0, 0)' }}
+          className={`pointer-events-none select-none absolute -inset-24 md:-inset-32 transition-[opacity,transform] duration-700 ease-out ${
+            miniMode
+              ? 'opacity-25 scale-[0.98]'
+              : isPlaying
+                ? pulseBoost
+                  ? 'opacity-100 scale-[1.05]'
+                  : 'opacity-100 scale-100'
+                : 'opacity-35 scale-[0.97]'
+          }`}
+        >
+          <div
+            style={{
+              background: buildAmbientGradient(
+                layerAColors.primary,
+                layerAColors.secondary
+              ),
+            }}
+            className={`absolute inset-0 transition-opacity duration-[1600ms] ease-in-out ${
+              showLayerB ? 'opacity-0' : 'opacity-100'
+            }`}
+          />
+          <div
+            style={{
+              background: buildAmbientGradient(
+                layerBColors.primary,
+                layerBColors.secondary
+              ),
+            }}
+            className={`absolute inset-0 transition-opacity duration-[1600ms] ease-in-out ${
+              showLayerB ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </div>
 
-      {/* Strong Inner Bezel Rim Glow hugging the video frame */}
-      <div
-        aria-hidden="true"
-        style={{
-          transform: 'translate3d(0, 0, 0)',
-          backgroundColor: toRgba(primaryColor, 0.72),
-        }}
-        className={`pointer-events-none select-none absolute -inset-2 rounded-3xl blur-2xl transition-all duration-700 ease-out ${
-          isPlaying ? 'opacity-100' : 'opacity-55'
-        }`}
-      />
-
-      {/* Main Video Player Frame */}
-      <div
-        style={{ transform: 'translate3d(0, 0, 0)' }}
-        className="relative w-full aspect-video bg-neutral-950 rounded-2xl overflow-hidden border border-white/25 shadow-2xl"
-      >
-        <iframe
-          src={resolvedUrl}
-          className="w-full h-full border-0"
-          allowFullScreen
-          allow="encrypted-media; autoplay *; fullscreen *"
-          title={title}
+        {/* Inner Bezel Rim Glow */}
+        <div
+          aria-hidden="true"
+          style={{
+            transform: 'translate3d(0, 0, 0)',
+            backgroundColor: toRgba(activeColors.primary, 0.72),
+          }}
+          className={`pointer-events-none select-none absolute -inset-2 rounded-3xl blur-2xl transition-[opacity,transform,background-color] duration-[1400ms] ease-in-out ${
+            miniMode ? 'opacity-20' : isPlaying ? 'opacity-100' : 'opacity-25'
+          }`}
         />
+
+        {/* Docked Slot Placeholder (prevents layout jump while in Mini Player) */}
+        {miniMode && (
+          <div className="relative w-full aspect-video bg-neutral-950/90 rounded-2xl flex flex-col items-center justify-center gap-3 px-6 text-center shadow-2xl">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
+              <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
+              Playing in Mini Player
+            </div>
+            <p className="text-sm text-neutral-300 font-medium line-clamp-1 max-w-md">
+              {title}
+            </p>
+            <button
+              type="button"
+              onClick={() => setMiniMode(false)}
+              className="px-4 py-2 rounded-full text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-black transition-colors cursor-pointer shadow-lg shadow-sky-500/20"
+            >
+              Dock Back to Player
+            </button>
+          </div>
+        )}
+
+        {/* Persistent Player Frame (single iframe keeps playback alive across mode switches) */}
+        <div
+          key="player-frame"
+          style={{ transform: 'translate3d(0, 0, 0)' }}
+          className={
+            miniMode
+              ? 'fixed bottom-24 xl:bottom-6 right-4 sm:right-6 z-50 w-72 sm:w-96 bg-neutral-950 rounded-2xl overflow-hidden border border-sky-400/40 shadow-2xl shadow-black/90 flex flex-col-reverse'
+              : 'relative w-full aspect-video bg-neutral-950 rounded-2xl overflow-hidden shadow-2xl'
+          }
+        >
+          <div className={miniMode ? 'w-full aspect-video' : 'w-full h-full'}>
+            <iframe
+              ref={iframeRef}
+              src={resolvedUrl}
+              className="w-full h-full border-0"
+              allowFullScreen
+              allow="encrypted-media; autoplay *; fullscreen *; picture-in-picture *"
+              title={title}
+            />
+          </div>
+
+          {miniMode && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-neutral-900/95 border-b border-white/10">
+              <span className="text-[11px] font-semibold text-neutral-200 truncate">
+                {title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMiniMode(false)}
+                aria-label="Dock mini player back to page"
+                className="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-sky-500 hover:text-black text-neutral-200 border border-white/10 transition-colors cursor-pointer"
+              >
+                Dock
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Player Controls Bar */}
+      <div className="relative z-10 mt-3 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setMiniMode((prev) => !prev)}
+          aria-pressed={miniMode}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-neutral-900/90 hover:bg-neutral-800 hover:border-sky-400/40 text-neutral-200 border border-white/15 transition-colors cursor-pointer"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="w-3.5 h-3.5 text-sky-400"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="14" rx="2" />
+            <rect x="12" y="10" width="7" height="5" rx="1" fill="currentColor" />
+          </svg>
+          {miniMode ? 'Dock Back to Player' : 'Mini Player'}
+        </button>
       </div>
     </div>
   );
