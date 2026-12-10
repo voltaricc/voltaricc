@@ -10,7 +10,7 @@ type Props = {
 export function RowHeading({ children }: { children: React.ReactNode }) {
   return (
     <h2 className="text-lg md:text-xl font-bold mb-4 text-white flex items-center gap-2">
-      <span className="w-1.5 h-4 bg-sky-400 rounded-full inline-block" />
+      <span className="w-1.5 h-4 bg-[#0529f5] rounded-full inline-block" />
       {children}
     </h2>
   );
@@ -19,7 +19,7 @@ export function RowHeading({ children }: { children: React.ReactNode }) {
 export default function MediaRow({ title, items, type }: Props) {
   if (!items.length) return null;
   return (
-    <section>
+    <section className="animate-fade-in">
       <RowHeading>{title}</RowHeading>
       <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-none">
         {items.map((item) => {

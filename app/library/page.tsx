@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Header from '@/components/Header';
+import PosterCard from '@/components/PosterCard';
 import { getSupabase } from '@/lib/supabase/client';
+import { useWatchlist } from '@/context/WatchlistContext';
 
 type WatchlistItem = {
   id: string;
@@ -14,11 +16,18 @@ type WatchlistItem = {
   vote_average: number | null;
 };
 
+const libraryLandscapeCache = new Map<string, string | null>();
+
 export default function LibraryPage() {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
+  const [landscapes, setLandscapes] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { isInWatchlist, isAuthenticated } = useWatchlist();
 
   useEffect(() => {
+    let cancelled = false;
+
     async function loadWatchlist() {
       try {
         const supabase = getSupabase();
@@ -26,97 +35,142 @@ export default function LibraryPage() {
           data: { user },
         } = await supabase.auth.getUser();
 
-        if (user) {
-          const { data, error } = await supabase
-            .from('watchlist')
-            .select('id, media_id, media_type, title, poster_path, vote_average')
-            .eq('user_id', user.id)
-            .order('created_at', { ascending: false });
+        if (!user) {
+          if (!cancelled) setWatchlist([]);
+          return;
+        }
 
-          if (data) {
-            setWatchlist(data as WatchlistItem[]);
-          }
+        const { data, error } = await supabase
+          .from('watchlist')
+          .select('id, media_id, media_type, title, poster_path, vote_average')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          if (!cancelled) setErrorMsg('Could not load your library right now.');
+          return;
+        }
+
+        const items = (data as WatchlistItem[]) || [];
+        if (!cancelled) setWatchlist(items);
+
+        // Resolve widescreen backdrops for library cards
+        const updates: Record<string, string | null> = {};
+        await Promise.all(
+          items.map(async (item) => {
+            const key = `${item.media_type}-${item.media_id}`;
+            if (libraryLandscapeCache.has(key)) {
+              updates[key] = libraryLandscapeCache.get(key) ?? null;
+              return;
+            }
+            try {
+              const params = new URLSearchParams({
+                mediaType: item.media_type,
+                id: String(item.media_id),
+              });
+              const res = await fetch(`/api/landscape?${params.toString()}`);
+              if (!res.ok) return;
+              const json = (await res.json()) as { landscapePath?: string | null };
+              const path = json.landscapePath ?? null;
+              libraryLandscapeCache.set(key, path);
+              updates[key] = path;
+            } catch {
+              // Keep poster fallback if landscape lookup fails
+            }
+          })
+        );
+
+        if (!cancelled && Object.keys(updates).length > 0) {
+          setLandscapes((prev) => ({ ...prev, ...updates }));
         }
       } catch (err) {
         console.error('Could not load watchlist:', err);
+        if (!cancelled) setErrorMsg('Could not load your library right now.');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     loadWatchlist();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
+  // Keep visible grid synced immediately when items are toggled via PosterCard
+  const visibleWatchlist = isAuthenticated
+    ? watchlist.filter((item) => isInWatchlist(item.media_id, item.media_type))
+    : watchlist;
+
   return (
-    <main className="min-h-screen bg-black text-white pt-24 md:pt-28 pb-40">
+    <main className="min-h-screen bg-black text-white pt-24 pb-20">
       <Header />
 
-      <div className="max-w-7xl mx-auto px-4 md:px-10 space-y-6">
-        <div>
+      <section className="max-w-7xl mx-auto px-4 md:px-10 py-6 animate-fade-in">
+        <div className="flex items-center justify-between gap-4 mb-6">
           <h1
-            className="text-2xl md:text-3xl font-bold tracking-tight"
+            className="text-2xl md:text-3xl font-bold tracking-tight text-white"
             style={{ fontFamily: "'YouTube Sans', sans-serif" }}
           >
             My Library
           </h1>
-          <p className="text-xs md:text-sm text-neutral-400 mt-1">
-            Your saved movies and TV shows.
-          </p>
         </div>
 
         {loading ? (
           <p className="text-neutral-400 text-sm">Loading your library...</p>
-        ) : watchlist.length === 0 ? (
+        ) : errorMsg ? (
+          <div className="w-full py-16 flex flex-col items-center justify-center text-center space-y-3 bg-neutral-950/50 rounded-2xl border border-red-500/30">
+            <p className="text-red-400 text-sm">{errorMsg}</p>
+          </div>
+        ) : !isAuthenticated ? (
+          <div className="w-full py-24 flex flex-col items-center justify-center text-center space-y-3 bg-neutral-950/50 rounded-2xl border border-neutral-900">
+            <p className="text-neutral-400 text-sm">
+              Sign in to view and sync your saved library.
+            </p>
+            <Link
+              href="/login"
+              className="bg-[#0529f5] hover:bg-[#1e3fff] text-white font-bold px-5 py-2.5 rounded-xl text-xs transition-colors"
+            >
+              Sign In
+            </Link>
+          </div>
+        ) : visibleWatchlist.length === 0 ? (
           <div className="w-full py-24 flex flex-col items-center justify-center text-center space-y-3 bg-neutral-950/50 rounded-2xl border border-neutral-900">
             <p className="text-neutral-400 text-sm">
               Your list is empty. Add titles from any movie or show page!
             </p>
             <Link
               href="/"
-              className="bg-white text-black font-bold px-5 py-2.5 rounded-xl text-xs hover:bg-neutral-200 transition"
+              className="bg-white text-black font-bold px-5 py-2.5 rounded-xl text-xs hover:bg-[#0529f5] hover:text-white transition-colors"
             >
               Explore Movies & TV Shows
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-            {watchlist.map((item) => (
-              <Link
-                key={item.id}
-                href={
-                  item.media_type === 'movie'
-                    ? `/watch/${item.media_id}`
-                    : `/tv/${item.media_id}?season=1&episode=1`
-                }
-                className="group bg-neutral-900 rounded-xl overflow-hidden border border-neutral-800 hover:border-neutral-600 transition-all duration-300 hover:scale-[1.02] shadow-lg flex flex-col"
-              >
-                <div className="aspect-[2/3] w-full bg-neutral-950 relative overflow-hidden">
-                  {item.poster_path ? (
-                    <img
-                      src={`https://image.tmdb.org/t/p/w500${item.poster_path}`}
-                      alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-neutral-500 p-2 text-center">
-                      {item.title}
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-3">
-                  <p className="text-xs font-semibold text-white line-clamp-1">
-                    {item.title}
-                  </p>
-                  <p className="text-[10px] text-neutral-400 mt-0.5">
-                    ★ {item.vote_average?.toFixed(1) || 'N/A'}
-                  </p>
-                </div>
-              </Link>
-            ))}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {visibleWatchlist.map((item) => {
+              const key = `${item.media_type}-${item.media_id}`;
+              return (
+                <PosterCard
+                  key={item.id}
+                  aspect="video"
+                  href={
+                    item.media_type === 'movie'
+                      ? `/watch/${item.media_id}`
+                      : `/tv/${item.media_id}?season=1&episode=1`
+                  }
+                  mediaId={item.media_id}
+                  mediaType={item.media_type}
+                  title={item.title}
+                  posterPath={item.poster_path}
+                  landscapePath={landscapes[key]}
+                  rating={item.vote_average ?? undefined}
+                />
+              );
+            })}
           </div>
         )}
-      </div>
+      </section>
     </main>
   );
 }

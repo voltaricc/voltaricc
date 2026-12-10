@@ -4,7 +4,21 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import WatchlistButton from '@/components/WatchlistButton';
 
-export default function HeroSlider({ items }: { items: any[] }) {
+export interface HeroSliderItem {
+  id: number;
+  media_type?: 'movie' | 'tv';
+  title: string;
+  name?: string;
+  backdrop_path: string | null;
+  poster_path: string | null;
+  logo_path?: string | null;
+  overview?: string;
+  vote_average?: number;
+  release_date?: string;
+  first_air_date?: string;
+}
+
+export default function HeroSlider({ items }: { items: HeroSliderItem[] }) {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   // Auto-slide every 6 seconds
@@ -22,24 +36,31 @@ export default function HeroSlider({ items }: { items: any[] }) {
   const mediaType = current.media_type || (current.title ? 'movie' : 'tv');
 
   return (
-    <div className="relative w-full h-[70vh] md:h-[80vh] overflow-hidden">
-      {/* Backdrop Image */}
-      <img
-        key={current.id}
-        src={`https://image.tmdb.org/t/p/original${current.backdrop_path}`}
-        alt={current.title}
-        className="w-full h-full object-cover opacity-60 scale-105 transition-opacity duration-1000"
-      />
+    <div className="relative w-full h-[70vh] md:h-[80vh] overflow-hidden bg-neutral-950">
+      {/* Backdrop Image (w1280 avoids multi-megabyte original downloads) */}
+      {current.backdrop_path && (
+        <img
+          key={current.id}
+          src={`https://image.tmdb.org/t/p/w1280${current.backdrop_path}`}
+          alt={current.title}
+          loading="eager"
+          decoding="async"
+          fetchPriority={currentIndex === 0 ? 'high' : 'auto'}
+          className="w-full h-full object-cover opacity-60 animate-fade-in"
+        />
+      )}
       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
       <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-transparent to-transparent" />
 
       {/* Hero Content Overlay */}
-      <div className="absolute bottom-12 left-4 md:left-12 max-w-2xl space-y-4">
+      <div key={`content-${current.id}`} className="absolute bottom-12 left-4 md:left-12 max-w-2xl space-y-4 animate-fade-in">
         {/* Official Movie/TV Logo or Fallback Title Text */}
         {current.logo_path ? (
           <img
             src={`https://image.tmdb.org/t/p/w500${current.logo_path}`}
             alt={current.title}
+            loading="eager"
+            decoding="async"
             className="max-h-24 md:max-h-36 w-auto object-contain drop-shadow-lg"
           />
         ) : (
@@ -73,14 +94,14 @@ export default function HeroSlider({ items }: { items: any[] }) {
         <div className="flex items-center gap-3 pt-2">
           <Link
             href={mediaType === 'movie' ? `/watch/${current.id}` : `/tv/${current.id}?season=1&episode=1`}
-            className="bg-white text-black font-bold px-6 py-3 rounded-xl hover:bg-neutral-200 transition shadow-lg text-sm flex items-center gap-2"
+            className="bg-white text-black font-bold px-6 py-3 rounded-xl hover:bg-neutral-200 transition-colors shadow-lg text-sm flex items-center gap-2"
           >
             ▶ Play
           </Link>
           <WatchlistButton
             mediaId={current.id}
             mediaType={mediaType}
-            title={current.title || current.name}
+            title={current.title || current.name || 'Untitled'}
             posterPath={current.poster_path}
             voteAverage={current.vote_average}
           />
@@ -93,7 +114,7 @@ export default function HeroSlider({ items }: { items: any[] }) {
           <button
             key={idx}
             onClick={() => setCurrentIndex(idx)}
-            className={`h-1 transition-all duration-300 rounded-full ${
+            className={`h-1 transition-[width,background-color] duration-200 rounded-full cursor-pointer ${
               currentIndex === idx ? 'w-8 bg-white' : 'w-4 bg-neutral-600'
             }`}
             aria-label={`Go to slide ${idx + 1}`}

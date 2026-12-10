@@ -1,33 +1,35 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createBrowserClient } from '@supabase/ssr';
-import { User } from '@supabase/supabase-js';
+import { useRouter } from 'next/navigation';
+import type { User } from '@supabase/supabase-js';
+import { getSupabase } from '@/lib/supabase/client';
 
 export default function AuthButton() {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const supabase = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
-  );
-
   useEffect(() => {
+    let active = true;
+    const supabase = getSupabase();
+
     supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user);
+      if (active) setUser(data.user);
     });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_, session) => {
-      setUser(session?.user ?? null);
+      if (active) setUser(session?.user ?? null);
     });
 
     return () => {
+      active = false;
       authListener.subscription.unsubscribe();
     };
   }, []);
@@ -35,7 +37,10 @@ export default function AuthButton() {
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setStatusMsg('');
     setLoading(true);
+
+    const supabase = getSupabase();
 
     if (isSignUp) {
       const { error } = await supabase.auth.signUp({
@@ -45,7 +50,7 @@ export default function AuthButton() {
       if (error) {
         setErrorMsg(error.message);
       } else {
-        alert('Account created! You can now sign in.');
+        setStatusMsg('Account created! You can now sign in.');
         setIsSignUp(false);
       }
     } else {
@@ -57,6 +62,7 @@ export default function AuthButton() {
         setErrorMsg(error.message);
       } else {
         setIsOpen(false);
+        router.refresh();
       }
     }
 
@@ -64,20 +70,21 @@ export default function AuthButton() {
   };
 
   const handleSignOut = async () => {
+    const supabase = getSupabase();
     await supabase.auth.signOut();
     setUser(null);
-    window.location.reload();
+    router.refresh();
   };
 
   if (user) {
     return (
       <div className="flex items-center gap-3">
-        <div className="w-8 h-8 rounded-full bg-sky-500 text-black font-bold flex items-center justify-center text-xs shadow-md shadow-sky-500/20">
+        <div className="w-8 h-8 rounded-full bg-[#0529f5] text-white font-bold flex items-center justify-center text-xs shadow-md">
           {user.email?.charAt(0).toUpperCase()}
         </div>
         <button
           onClick={handleSignOut}
-          className="text-xs text-neutral-400 hover:text-white bg-neutral-900 border border-neutral-800 px-3 py-1.5 rounded-lg transition cursor-pointer"
+          className="text-xs text-neutral-400 hover:text-white bg-neutral-900 border border-neutral-800 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
         >
           Sign Out
         </button>
@@ -89,14 +96,14 @@ export default function AuthButton() {
     <>
       <button
         onClick={() => setIsOpen(true)}
-        className="bg-sky-500 hover:bg-sky-400 text-black text-xs font-bold px-3.5 py-2 rounded-lg transition cursor-pointer shadow-md shadow-sky-500/20"
+        className="bg-[#0529f5] hover:bg-[#1e3fff] text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors cursor-pointer shadow-md"
       >
         Sign In / Register
       </button>
 
       {isOpen && (
-        <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-2xl w-full max-w-sm shadow-2xl relative text-white my-auto">
+        <div className="fixed inset-0 z-[100] bg-black/85 flex items-center justify-center p-4">
+          <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-2xl w-full max-w-sm shadow-2xl relative text-white my-auto animate-fade-in">
             <button
               onClick={() => setIsOpen(false)}
               className="absolute top-4 right-4 text-neutral-400 hover:text-white text-sm cursor-pointer"
@@ -112,8 +119,14 @@ export default function AuthButton() {
             </p>
 
             {errorMsg && (
-              <div className="bg-sky-500/10 border border-sky-500/40 text-sky-300 text-xs p-3 rounded-lg mb-4">
+              <div className="bg-red-500/10 border border-red-500/40 text-red-300 text-xs p-3 rounded-lg mb-4">
                 {errorMsg}
+              </div>
+            )}
+
+            {statusMsg && (
+              <div className="bg-[#0529f5]/15 border border-[#0529f5] text-white text-xs p-3 rounded-lg mb-4">
+                {statusMsg}
               </div>
             )}
 
@@ -126,7 +139,7 @@ export default function AuthButton() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@example.com"
-                  className="w-full bg-neutral-950 border border-neutral-800 text-white text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-sky-400"
+                  className="w-full bg-neutral-950 border border-neutral-800 text-white text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-[#0529f5]"
                 />
               </div>
 
@@ -138,14 +151,14 @@ export default function AuthButton() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-neutral-950 border border-neutral-800 text-white text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-sky-400"
+                  className="w-full bg-neutral-950 border border-neutral-800 text-white text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-[#0529f5]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-sky-500 hover:bg-sky-400 text-black font-bold text-sm py-2.5 rounded-lg transition cursor-pointer"
+                className="w-full bg-[#0529f5] hover:bg-[#1e3fff] text-white font-bold text-sm py-2.5 rounded-lg transition-colors cursor-pointer"
               >
                 {loading ? 'Processing...' : isSignUp ? 'Sign Up' : 'Sign In'}
               </button>
@@ -158,7 +171,7 @@ export default function AuthButton() {
                   setIsSignUp(!isSignUp);
                   setErrorMsg('');
                 }}
-                className="text-xs text-neutral-400 hover:text-sky-400 underline cursor-pointer"
+                className="text-xs text-neutral-400 hover:text-[#6e85ff] underline cursor-pointer"
               >
                 {isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Sign Up"}
               </button>

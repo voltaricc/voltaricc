@@ -1,12 +1,15 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useWatchlist } from '@/context/WatchlistContext';
 
 interface PosterCardProps {
   href: string;
   title: string;
   posterPath: string | null;
+  landscapePath?: string | null;
+  aspect?: 'poster' | 'video';
   rating?: number;
   subtitle?: string;
   mediaType?: 'movie' | 'tv';
@@ -18,14 +21,20 @@ export default function PosterCard({
   href,
   title,
   posterPath,
+  landscapePath,
+  aspect = 'poster',
   rating,
   subtitle,
   mediaType,
   mediaId,
   className = '',
 }: PosterCardProps) {
+  const router = useRouter();
   const { isInWatchlist, toggleWatchlist, isAuthenticated } = useWatchlist();
-  const imageUrl = posterPath ? `https://image.tmdb.org/t/p/w500${posterPath}` : null;
+  const displayPath = aspect === 'video' ? landscapePath || posterPath : posterPath;
+  const imageUrl = displayPath
+    ? `https://image.tmdb.org/t/p/${aspect === 'video' ? 'w780' : 'w500'}${displayPath}`
+    : null;
 
   // 1. Resolve media ID from prop or parse from href
   const resolvedId = mediaId
@@ -48,7 +57,7 @@ export default function PosterCard({
     if (!resolvedId) return;
 
     if (!isAuthenticated) {
-      alert('Please sign in to manage your library.');
+      router.push('/login');
       return;
     }
 
@@ -64,15 +73,21 @@ export default function PosterCard({
   return (
     <Link
       href={href}
-      className={`group relative flex flex-col overflow-hidden rounded-2xl bg-neutral-900 border border-neutral-800/80 hover:border-neutral-700 transition duration-300 transform hover:-translate-y-1 shadow-xl ${className}`}
+      className={`group relative flex flex-col overflow-hidden rounded-2xl bg-neutral-900 border border-neutral-800/80 hover:border-[#0529f5]/70 transition-colors duration-200 shadow-xl ${className}`}
     >
       {/* Image Container */}
-      <div className="relative aspect-[2/3] w-full overflow-hidden bg-neutral-950">
+      <div
+        className={`relative w-full overflow-hidden bg-neutral-950 ${
+          aspect === 'video' ? 'aspect-video' : 'aspect-[2/3]'
+        }`}
+      >
         {imageUrl ? (
           <img
             src={imageUrl}
             alt={title}
-            className="w-full h-full object-cover transition duration-500 group-hover:scale-105"
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover transition-transform duration-300 md:group-hover:scale-105"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-neutral-500 bg-neutral-950">
@@ -82,29 +97,29 @@ export default function PosterCard({
 
         {/* Media Type Badge Tag (Top Left) */}
         {mediaType && (
-          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider bg-black/70 backdrop-blur-md rounded-md text-white border border-white/15 shadow z-10">
+          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider bg-black/80 rounded-md text-white border border-white/15 shadow z-10">
             {mediaType === 'movie' ? 'Movie' : 'TV Show'}
           </span>
         )}
 
         {/* Rating Badge (Top Right) */}
         {rating !== undefined && rating > 0 && (
-          <div className="absolute top-2.5 right-2.5 bg-black/70 backdrop-blur-md text-amber-400 border border-amber-500/20 text-[10px] font-bold px-2 py-0.5 rounded-lg shadow-md z-10">
+          <div className="absolute top-2.5 right-2.5 bg-black/80 text-amber-400 border border-amber-500/20 text-[10px] font-bold px-2 py-0.5 rounded-lg shadow-md z-10">
             ★ {rating.toFixed(1)}
           </div>
         )}
 
-        {/* Library Toggle Button (Bottom Right of the Image - Styled to match UI badges & WatchlistButton) */}
+        {/* Library Toggle Button (Bottom Right of the Image) */}
         {resolvedId && (
           <button
             type="button"
             onClick={handleToggle}
             aria-label={added ? 'Remove from library' : 'Add to library'}
             title={added ? 'Remove from library' : 'Add to library'}
-            className={`absolute bottom-2.5 right-2.5 z-20 flex h-7 w-7 items-center justify-center rounded-lg backdrop-blur-md border transition-all duration-200 shadow-md cursor-pointer active:scale-90 ${
+            className={`absolute bottom-2.5 right-2.5 z-20 flex h-7 w-7 items-center justify-center rounded-lg border transition-colors duration-200 shadow-md cursor-pointer active:scale-90 ${
               added
-                ? 'bg-sky-500/25 border-sky-400/80 text-sky-300 hover:bg-sky-500/35 shadow-sky-500/10'
-                : 'bg-black/70 border-white/15 text-neutral-200 hover:border-sky-400/50 hover:text-sky-300 hover:bg-black/85'
+                ? 'bg-[#0529f5] border-[#0529f5] text-white hover:bg-[#1e3fff]'
+                : 'bg-black/80 border-white/15 text-neutral-200 hover:border-[#0529f5] hover:text-white hover:bg-black/90'
             }`}
           >
             {added ? (
@@ -135,12 +150,12 @@ export default function PosterCard({
           </button>
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-60 group-hover:opacity-95 transition pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-80 pointer-events-none" />
       </div>
 
       {/* Card Footer */}
-      <div className="p-3 bg-neutral-900/90 backdrop-blur-md flex flex-col justify-between flex-grow">
-        <h3 className="text-xs font-bold text-white truncate group-hover:text-sky-400 transition">
+      <div className="p-3 bg-neutral-900 flex flex-col justify-between flex-grow">
+        <h3 className="text-xs font-bold text-white truncate group-hover:text-[#6e85ff] transition-colors">
           {title}
         </h3>
         {subtitle && <p className="text-[10px] text-neutral-400 mt-0.5">{subtitle}</p>}

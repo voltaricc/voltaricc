@@ -27,10 +27,10 @@ export default function GenreFilter({ basePath, genres, current }: Props) {
         onClick={() => setOpen((o) => !o)}
         aria-label="Filter by genre"
         aria-expanded={open}
-        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
           current
-            ? 'border-sky-400 bg-sky-500/10 text-sky-300'
-            : 'border-neutral-800 text-neutral-300 hover:border-sky-400 hover:text-white'
+            ? 'border-[#0529f5] bg-[#0529f5]/15 text-white'
+            : 'border-neutral-800 text-neutral-300 hover:border-[#0529f5] hover:text-white'
         }`}
       >
         <svg
@@ -51,12 +51,12 @@ export default function GenreFilter({ basePath, genres, current }: Props) {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-50 mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950 p-2 shadow-xl shadow-black">
+          <div className="absolute right-0 z-50 mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950 p-2 shadow-xl shadow-black animate-fade-in">
             <button
               type="button"
               onClick={() => choose()}
-              className={`w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition ${
-                !current ? 'bg-sky-500 text-black' : 'text-neutral-300 hover:bg-neutral-900'
+              className={`w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                !current ? 'bg-[#0529f5] text-white' : 'text-neutral-300 hover:bg-neutral-900'
               }`}
             >
               All genres
@@ -66,9 +66,9 @@ export default function GenreFilter({ basePath, genres, current }: Props) {
                 key={g.id}
                 type="button"
                 onClick={() => choose(g.id)}
-                className={`w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition ${
+                className={`w-full rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
                   current === String(g.id)
-                    ? 'bg-sky-500 text-black'
+                    ? 'bg-[#0529f5] text-white'
                     : 'text-neutral-300 hover:bg-neutral-900'
                 }`}
               >

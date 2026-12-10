@@ -26,7 +26,7 @@ export default function RootLayout({
         <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&display=swap" rel="stylesheet" />
         <link href="https://fonts.cdnfonts.com/css/youtube-sans" rel="stylesheet" />
       </head>
-      <body className="bg-black text-white antialiased min-h-screen pb-24">
+      <body className="bg-black text-white antialiased min-h-screen">
         <WatchlistProvider>
           {children}
           <FloatingNav />

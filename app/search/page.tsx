@@ -71,9 +71,9 @@ function SearchResults() {
   );
 
   return (
-    <div className="px-6 md:px-10 py-8">
+    <div className="px-6 md:px-10 py-8 animate-fade-in">
       <h1 className="text-xl md:text-2xl font-bold text-white mb-6">
-        Search results for: <span className="text-sky-400">&quot;{query}&quot;</span>
+        Search results for: <span className="text-[#6e85ff]">&quot;{query}&quot;</span>
       </h1>
 
       {loading ? (

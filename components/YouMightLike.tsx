@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import PosterCard from '@/components/PosterCard';
 import { getSortedHistory, HISTORY_EVENT, makeKey } from '@/lib/watchHistory';
+
+const emptySubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 type RecommendedItem = {
   id: number;
@@ -17,15 +21,19 @@ type RecommendedItem = {
 
 export default function YouMightLike() {
   const [recommendations, setRecommendations] = useState<RecommendedItem[]>([]);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    getClientSnapshot,
+    getServerSnapshot
+  );
 
   useEffect(() => {
-    setMounted(true);
+    let cancelled = false;
 
     async function loadRecommendations() {
       const history = getSortedHistory();
       if (history.length === 0) {
-        setRecommendations([]);
+        if (!cancelled) setRecommendations([]);
         return;
       }
 
@@ -34,8 +42,8 @@ export default function YouMightLike() {
         history.map((entry) => makeKey(entry.mediaType, entry.id))
       );
 
-      // Use up to 4 most recently watched titles as seeds
-      const seeds = history.slice(0, 4);
+      // Use up to 3 most recently watched titles as seeds to minimize client round trips
+      const seeds = history.slice(0, 3);
 
       try {
         const responses = await Promise.all(
@@ -43,9 +51,9 @@ export default function YouMightLike() {
             const res = await fetch(
               `/api/recommendations?mediaType=${seed.mediaType}&id=${seed.id}`
             );
-            if (!res.ok) return [];
-            const data = await res.json();
-            return (data.results || []).map((item: any) => ({
+            if (!res.ok) return [] as RecommendedItem[];
+            const data = (await res.json()) as { results?: RecommendedItem[] };
+            return (data.results || []).map((item) => ({
               ...item,
               media_type: item.media_type || seed.mediaType,
             }));
@@ -71,7 +79,7 @@ export default function YouMightLike() {
 
         // Light shuffle and cap at 15 items to keep the row fast and varied
         const shuffled = merged.sort(() => Math.random() - 0.5).slice(0, 15);
-        setRecommendations(shuffled);
+        if (!cancelled) setRecommendations(shuffled);
       } catch (err) {
         console.error('Failed to build recommendations:', err);
       }
@@ -81,6 +89,7 @@ export default function YouMightLike() {
     window.addEventListener(HISTORY_EVENT, loadRecommendations);
     window.addEventListener('storage', loadRecommendations);
     return () => {
+      cancelled = true;
       window.removeEventListener(HISTORY_EVENT, loadRecommendations);
       window.removeEventListener('storage', loadRecommendations);
     };
@@ -89,7 +98,7 @@ export default function YouMightLike() {
   if (!mounted || recommendations.length === 0) return null;
 
   return (
-    <section className="max-w-7xl mx-auto px-4 md:px-12 mt-10 space-y-4">
+    <section className="max-w-7xl mx-auto px-4 md:px-12 mt-10 space-y-4 animate-fade-in">
       <h2
         className="text-xl md:text-2xl font-bold tracking-wide text-white"
         style={{ fontFamily: "'YouTube Sans', sans-serif" }}

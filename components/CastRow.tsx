@@ -16,9 +16,9 @@ export default function CastRow({ cast, limit = 10 }: CastRowProps) {
   if (topCast.length === 0) return null;
 
   return (
-    <section className="space-y-4 pt-4">
+    <section className="space-y-4 pt-4 animate-fade-in">
       <h2 className="text-lg md:text-xl font-bold text-white flex items-center gap-2">
-        <span className="w-1.5 h-4 bg-sky-400 rounded-full inline-block" />
+        <span className="w-1.5 h-4 bg-[#0529f5] rounded-full inline-block" />
         Main Cast
       </h2>
 
@@ -41,6 +41,7 @@ export default function CastRow({ cast, limit = 10 }: CastRowProps) {
                     alt={actor.name}
                     className="w-full h-full object-cover"
                     loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-neutral-950 text-neutral-600">
@@ -63,7 +64,7 @@ export default function CastRow({ cast, limit = 10 }: CastRowProps) {
               </div>
 
               {/* Actor Name & Character Footer */}
-              <div className="p-3 bg-neutral-900/90 backdrop-blur-md flex flex-col justify-between flex-grow">
+              <div className="p-3 bg-neutral-900 flex flex-col justify-between flex-grow">
                 <h3 className="text-xs font-bold text-white truncate" title={actor.name}>
                   {actor.name}
                 </h3>

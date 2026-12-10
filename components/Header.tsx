@@ -13,24 +13,34 @@ export default function Header() {
   const router = useRouter();
 
   useEffect(() => {
-    async function checkUser() {
-      try {
-        const supabase = getSupabase();
-        const { data: { session } } = await supabase.auth.getSession();
-        setUser(session?.user ?? null);
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_, session) => {
-          setUser(session?.user ?? null);
+    try {
+      const supabase = getSupabase();
+      supabase.auth
+        .getSession()
+        .then(({ data: { session } }) => {
+          if (active) setUser(session?.user ?? null);
+        })
+        .catch((e) => {
+          console.error('Failed to load auth session:', e);
         });
 
-        return () => {
-          subscription.unsubscribe();
-        };
-      } catch (e) {
-        console.error('Failed to load auth session:', e);
-      }
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((_, session) => {
+        if (active) setUser(session?.user ?? null);
+      });
+      unsubscribe = () => subscription.unsubscribe();
+    } catch (e) {
+      console.error('Failed to initialize auth client:', e);
     }
-    checkUser();
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
   const handleSearch = (e: React.FormEvent) => {
@@ -53,12 +63,12 @@ export default function Header() {
   };
 
   return (
-    <div className="fixed top-6 inset-x-0 z-50 px-4 md:px-12 pointer-events-none flex justify-center">
-      <header className="w-full max-w-7xl bg-neutral-950/40 backdrop-blur-2xl border border-white/10 rounded-full px-4 md:px-8 py-2.5 md:py-3 flex items-center justify-between gap-4 shadow-2xl shadow-black/80 pointer-events-auto">
+    <div className="fixed top-3 md:top-4 inset-x-0 z-50 px-4 md:px-12 pointer-events-none flex justify-center">
+      <header className="w-full max-w-7xl bg-neutral-950/40 backdrop-blur-md border border-white/10 rounded-full px-4 md:px-8 py-2.5 md:py-3 flex items-center justify-between gap-4 shadow-2xl shadow-black/80 pointer-events-auto">
         {/* Logo */}
         <Link
           href="/"
-          className="text-lg md:text-2xl font-normal tracking-wide text-white hover:text-sky-400 transition-colors shrink-0"
+          className="text-lg md:text-2xl font-normal tracking-wide text-white hover:text-[#0529f5] transition-colors shrink-0"
           style={{ fontFamily: "'Tilt Warp', cursive" }}
         >
           VOLTARIX
@@ -71,7 +81,7 @@ export default function Header() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search..."
-            className="w-full bg-neutral-900/80 border border-neutral-800 text-white text-xs md:text-sm rounded-full px-4 py-1.5 focus:outline-none focus:border-sky-500/50 focus:ring-2 focus:ring-sky-500/20 transition-all shadow-inner"
+            className="w-full bg-neutral-900/90 border border-neutral-800 text-white text-xs md:text-sm rounded-full px-4 py-1.5 focus:outline-none focus:border-[#0529f5] focus:ring-2 focus:ring-[#0529f5]/25 transition-colors"
           />
         </form>
 
@@ -81,7 +91,7 @@ export default function Header() {
             <div className="relative">
               <button
                 onClick={() => setDropdownOpen((prev) => !prev)}
-                className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-[#F5EFE6] border border-white/20 hover:border-sky-400/80 flex items-center justify-center overflow-hidden shadow-md hover:shadow-sky-500/20 transition-all duration-300 cursor-pointer"
+                className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-[#F5EFE6] border border-white/20 hover:border-[#0529f5] flex items-center justify-center overflow-hidden shadow-md transition-colors duration-200 cursor-pointer"
                 aria-label="User profile menu"
               >
                 <svg viewBox="0 0 100 100" className="w-full h-full" aria-label="Voltarix Profile">
@@ -133,7 +143,7 @@ export default function Header() {
           ) : (
             <Link
               href="/login"
-              className="bg-sky-500 hover:bg-sky-400 text-black font-bold px-4 py-2 rounded-full text-xs transition shadow-md"
+              className="bg-[#0529f5] hover:bg-[#1e3fff] text-white font-bold px-4 py-2 rounded-full text-xs transition-colors shadow-md"
             >
               Sign In
             </Link>

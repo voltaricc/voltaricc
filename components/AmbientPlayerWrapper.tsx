@@ -18,10 +18,10 @@ interface AmbientPlayerWrapperProps {
 }
 
 const DEFAULT_PALETTE = [
-  'rgb(56, 189, 248)',  // Sky blue
-  'rgb(14, 165, 233)',  // Vivid cyan
-  'rgb(99, 102, 241)',  // Indigo
-  'rgb(59, 130, 246)',  // Bright blue
+  'rgb(5, 41, 245)',    // Primary Voltarix blue (#0529f5)
+  'rgb(37, 73, 255)',   // Electric blue
+  'rgb(79, 70, 229)',   // Deep indigo
+  'rgb(29, 78, 216)',   // Cobalt blue
 ];
 
 function toRgba(rgb: string | undefined, alpha: number): string {
@@ -442,7 +442,7 @@ export default function AmbientPlayerWrapper({
   const layerBColors = getColorsForPhase(showLayerB ? phase : prevPhase);
 
   return (
-    <div>
+    <div className="animate-fade-in">
       <div className="relative">
         {/* Wide, Edge-Free Radial Ambient Glow (dual-layer GPU crossfade) */}
         <div
@@ -497,8 +497,8 @@ export default function AmbientPlayerWrapper({
         {/* Docked Slot Placeholder (prevents layout jump while in Mini Player) */}
         {miniMode && (
           <div className="relative w-full aspect-video bg-neutral-950/90 rounded-2xl flex flex-col items-center justify-center gap-3 px-6 text-center shadow-2xl">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
-              <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#6e85ff]">
+              <span className="h-2 w-2 rounded-full bg-[#0529f5] animate-pulse" />
               Playing in Mini Player
             </div>
             <p className="text-sm text-neutral-300 font-medium line-clamp-1 max-w-md">
@@ -507,7 +507,7 @@ export default function AmbientPlayerWrapper({
             <button
               type="button"
               onClick={() => setMiniMode(false)}
-              className="px-4 py-2 rounded-full text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-black transition-colors cursor-pointer shadow-lg shadow-sky-500/20"
+              className="px-4 py-2 rounded-full text-xs font-semibold bg-[#0529f5] hover:bg-[#1e3fff] text-white transition-colors cursor-pointer shadow-lg"
             >
               Dock Back to Player
             </button>
@@ -520,7 +520,7 @@ export default function AmbientPlayerWrapper({
           style={{ transform: 'translate3d(0, 0, 0)' }}
           className={
             miniMode
-              ? 'fixed bottom-24 xl:bottom-6 right-4 sm:right-6 z-50 w-72 sm:w-96 bg-neutral-950 rounded-2xl overflow-hidden border border-sky-400/40 shadow-2xl shadow-black/90 flex flex-col-reverse'
+              ? 'fixed bottom-20 xl:bottom-4 right-4 sm:right-6 z-50 w-72 sm:w-96 bg-neutral-950 rounded-2xl overflow-hidden border border-[#0529f5]/60 shadow-2xl shadow-black/90 flex flex-col-reverse'
               : 'relative w-full aspect-video bg-neutral-950 rounded-2xl overflow-hidden shadow-2xl'
           }
         >
@@ -544,7 +544,7 @@ export default function AmbientPlayerWrapper({
                 type="button"
                 onClick={() => setMiniMode(false)}
                 aria-label="Dock mini player back to page"
-                className="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-sky-500 hover:text-black text-neutral-200 border border-white/10 transition-colors cursor-pointer"
+                className="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-[#0529f5] hover:text-white text-neutral-200 border border-white/10 transition-colors cursor-pointer"
               >
                 Dock
               </button>
@@ -559,11 +559,11 @@ export default function AmbientPlayerWrapper({
           type="button"
           onClick={() => setMiniMode((prev) => !prev)}
           aria-pressed={miniMode}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-neutral-900/90 hover:bg-neutral-800 hover:border-sky-400/40 text-neutral-200 border border-white/15 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-neutral-900/90 hover:bg-neutral-800 hover:border-[#0529f5] text-neutral-200 border border-white/15 transition-colors cursor-pointer"
         >
           <svg
             viewBox="0 0 24 24"
-            className="w-3.5 h-3.5 text-sky-400"
+            className="w-3.5 h-3.5 text-[#6e85ff]"
             fill="none"
             stroke="currentColor"
             strokeWidth="2"

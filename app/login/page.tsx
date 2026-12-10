@@ -39,8 +39,12 @@ export default function LoginPage() {
         router.push('/');
         router.refresh();
       }
-    } catch (err: any) {
-      setError(err.message || 'An error occurred during authentication.');
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'An error occurred during authentication.'
+      );
     } finally {
       setLoading(false);
     }
@@ -48,16 +52,22 @@ export default function LoginPage() {
 
   return (
     <main className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 relative overflow-hidden">
-      {/* Ambient background glow */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 bg-sky-500/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
+      {/* Lightweight radial ambient glow */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(circle at 20% 20%, rgba(5, 41, 245, 0.16), transparent 45%), radial-gradient(circle at 80% 80%, rgba(5, 41, 245, 0.12), transparent 45%)',
+        }}
+      />
 
-      <div className="w-full max-w-md bg-neutral-950/80 border border-white/10 rounded-2xl p-8 shadow-2xl backdrop-blur-xl relative z-10 space-y-6">
+      <div className="w-full max-w-md bg-neutral-950/95 border border-white/10 rounded-2xl p-8 shadow-2xl relative z-10 space-y-6 animate-fade-in">
         {/* Logo / Header */}
         <div className="text-center space-y-2">
           <Link
             href="/"
-            className="text-3xl font-normal tracking-wide text-white hover:text-sky-400 transition-colors inline-block"
+            className="text-3xl font-normal tracking-wide text-white hover:text-[#6e85ff] transition-colors inline-block"
             style={{ fontFamily: "'Tilt Warp', cursive" }}
           >
             VOLTARIX
@@ -74,7 +84,7 @@ export default function LoginPage() {
         )}
 
         {message && (
-          <div className="bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs p-3 rounded-xl">
+          <div className="bg-[#0529f5]/15 border border-[#0529f5]/60 text-white text-xs p-3 rounded-xl">
             {message}
           </div>
         )}
@@ -89,7 +99,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full bg-neutral-900 border border-neutral-800 text-white text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:border-sky-500/50 focus:ring-2 focus:ring-sky-500/20 transition"
+              className="w-full bg-neutral-900 border border-neutral-800 text-white text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:border-[#0529f5] focus:ring-2 focus:ring-[#0529f5]/25 transition-colors"
             />
           </div>
 
@@ -101,14 +111,14 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full bg-neutral-900 border border-neutral-800 text-white text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:border-sky-500/50 focus:ring-2 focus:ring-sky-500/20 transition"
+              className="w-full bg-neutral-900 border border-neutral-800 text-white text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:border-[#0529f5] focus:ring-2 focus:ring-[#0529f5]/25 transition-colors"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-sky-500 hover:bg-sky-400 text-black font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-sky-500/20 cursor-pointer disabled:opacity-50"
+            className="w-full bg-[#0529f5] hover:bg-[#1e3fff] text-white font-bold py-3 rounded-xl text-sm transition-colors shadow-lg cursor-pointer disabled:opacity-50"
           >
             {loading ? 'Processing...' : isSignUp ? 'Create Account' : 'Sign In'}
           </button>
@@ -124,7 +134,7 @@ export default function LoginPage() {
               setError(null);
               setMessage(null);
             }}
-            className="text-sky-400 hover:underline font-semibold ml-1 cursor-pointer"
+            className="text-[#6e85ff] hover:underline font-semibold ml-1 cursor-pointer"
           >
             {isSignUp ? 'Sign In' : 'Sign Up'}
           </button>

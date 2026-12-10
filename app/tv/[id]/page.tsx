@@ -1,16 +1,46 @@
 import Header from '@/components/Header';
-import TVPlayerClient from '@/components/TVPlayerClient';
+import TVPlayerClient, { type TVEpisode, type TVSeason } from '@/components/TVPlayerClient';
 import WatchTracker from '@/components/WatchTracker';
 import WatchlistButton from '@/components/WatchlistButton';
 import CastRow from '@/components/CastRow';
 import AmbientPlayerWrapper from '@/components/AmbientPlayerWrapper';
 
-function getTVCertification(showData: any): string | null {
+interface TVShowDetailsResponse {
+  name?: string;
+  overview?: string;
+  backdrop_path?: string | null;
+  poster_path?: string | null;
+  vote_average?: number;
+  first_air_date?: string;
+  number_of_seasons?: number;
+  episode_run_time?: number[];
+  seasons?: TVSeason[];
+  credits?: {
+    cast?: Array<{
+      id: number;
+      name: string;
+      character?: string;
+      profile_path: string | null;
+    }>;
+  };
+  content_ratings?: {
+    results?: Array<{
+      iso_3166_1?: string;
+      rating?: string;
+    }>;
+  };
+}
+
+interface TVSeasonDetailsResponse {
+  episodes?: TVEpisode[];
+}
+
+function getTVCertification(showData: TVShowDetailsResponse | null): string | null {
   const results = showData?.content_ratings?.results;
   if (!Array.isArray(results)) return null;
 
   for (const countryCode of ['GB', 'US']) {
-    const countryEntry = results.find((r: any) => r.iso_3166_1 === countryCode);
+    const countryEntry = results.find((r) => r.iso_3166_1 === countryCode);
     if (countryEntry?.rating && countryEntry.rating.trim() !== '') {
       return countryEntry.rating.trim();
     }
@@ -36,40 +66,39 @@ export default async function TVShowPage({
 
   const apiKey = process.env.TMDB_API_KEY || process.env.NEXT_PUBLIC_TMDB_API_KEY;
 
-  let showData: any = null;
-  let seasonData: any = null;
+  let showData: TVShowDetailsResponse | null = null;
+  let seasonData: TVSeasonDetailsResponse | null = null;
 
   if (apiKey) {
     try {
-      const showRes = await fetch(
-        `https://api.themoviedb.org/3/tv/${id}?api_key=${apiKey}&append_to_response=credits,content_ratings`,
-        {
-          next: { revalidate: 3600 },
-        }
-      );
-      showData = await showRes.json();
-
-      const seasonRes = await fetch(
-        `https://api.themoviedb.org/3/tv/${id}/season/${currentSeason}?api_key=${apiKey}`,
-        { next: { revalidate: 3600 } }
-      );
-      seasonData = await seasonRes.json();
+      const [showRes, seasonRes] = await Promise.all([
+        fetch(
+          `https://api.themoviedb.org/3/tv/${id}?api_key=${apiKey}&append_to_response=credits,content_ratings`,
+          { next: { revalidate: 3600 } }
+        ),
+        fetch(
+          `https://api.themoviedb.org/3/tv/${id}/season/${currentSeason}?api_key=${apiKey}`,
+          { next: { revalidate: 3600 } }
+        ),
+      ]);
+      showData = (await showRes.json()) as TVShowDetailsResponse;
+      seasonData = (await seasonRes.json()) as TVSeasonDetailsResponse;
     } catch (e) {
       console.error('Failed to fetch TV show data:', e);
     }
   }
 
   const activeEpisodeObj = seasonData?.episodes?.find(
-    (ep: any) => ep.episode_number === episodeNumber
+    (ep) => ep.episode_number === episodeNumber
   );
   const episodeRuntime =
     activeEpisodeObj?.runtime || showData?.episode_run_time?.[0] || 45;
 
   const ageRating = getTVCertification(showData);
-  const embedUrl = `https://vidy.st/tv/${id}/${currentSeason}/${currentEpisode}?episodeSelector=true&nextEpisode=true&autoplayNextEpisode=true&color=38BDF8`;
+  const embedUrl = `https://vidy.st/tv/${id}/${currentSeason}/${currentEpisode}?episodeSelector=true&nextEpisode=true&autoplayNextEpisode=true&color=0529F5`;
 
   return (
-    <main className="min-h-screen bg-black text-white pb-36 overflow-x-hidden">
+    <main className="min-h-screen bg-black text-white pb-24 overflow-x-hidden">
       <Header />
       <WatchTracker
         id={id}
@@ -84,12 +113,13 @@ export default async function TVShowPage({
       {showData?.backdrop_path ? (
         <div className="relative w-full overflow-hidden border-b border-neutral-900 pt-28 pb-12 md:pb-16">
           <img
-            src={`https://image.tmdb.org/t/p/original${showData.backdrop_path}`}
+            src={`https://image.tmdb.org/t/p/w1280${showData.backdrop_path}`}
             alt=""
-            className="absolute inset-0 w-full h-full object-cover opacity-40 blur-sm scale-105"
+            decoding="async"
+            className="absolute inset-0 w-full h-full object-cover opacity-35"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-black/40" />
-          <div className="relative max-w-7xl mx-auto px-4 md:px-10 w-full space-y-2">
+          <div className="relative max-w-7xl mx-auto px-4 md:px-10 w-full space-y-2 animate-fade-in">
             <h1
               className="text-3xl md:text-5xl font-bold tracking-tight drop-shadow-lg"
               style={{ fontFamily: "'YouTube Sans', sans-serif" }}
@@ -121,7 +151,7 @@ export default async function TVShowPage({
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-2">
                 <div className="flex items-center gap-3 text-xs md:text-sm text-neutral-400">
-                  <span className="text-sky-400 font-bold">★ {showData.vote_average?.toFixed(1)}</span>
+                  <span className="text-[#6e85ff] font-bold">★ {showData.vote_average?.toFixed(1)}</span>
                   <span>{showData.first_air_date?.split('-')[0]}</span>
                   {showData.number_of_seasons && (
                     <span>
@@ -144,7 +174,7 @@ export default async function TVShowPage({
               <WatchlistButton
                 mediaId={id}
                 mediaType="tv"
-                title={showData.name}
+                title={showData.name || 'TV Show'}
                 posterPath={showData.poster_path}
                 voteAverage={showData.vote_average}
               />

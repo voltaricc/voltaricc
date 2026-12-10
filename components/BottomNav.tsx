@@ -43,7 +43,7 @@ export default function BottomNav() {
   return (
     <nav
       aria-label="Main"
-      className="md:hidden fixed bottom-0 inset-x-0 z-50 border-t border-neutral-800 bg-black/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      className="md:hidden fixed bottom-0 inset-x-0 z-50 border-t border-neutral-800 bg-black/95 pb-[env(safe-area-inset-bottom)]"
     >
       <ul className="flex">
         {ITEMS.map((item) => {
@@ -52,8 +52,8 @@ export default function BottomNav() {
             <li key={item.href} className="flex-1">
               <Link
                 href={item.href}
-                className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold uppercase tracking-wider transition ${
-                  active ? 'text-sky-400' : 'text-neutral-500 hover:text-white'
+                className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold uppercase tracking-wider transition-colors ${
+                  active ? 'text-[#6e85ff]' : 'text-neutral-500 hover:text-white'
                 }`}
               >
                 <svg

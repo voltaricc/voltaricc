@@ -29,10 +29,10 @@ export default async function BrowseView({ type, genre, page }: Props) {
   };
 
   const pagerClass =
-    'rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-300 hover:border-sky-500/50 hover:text-sky-400 hover:bg-sky-500/10 hover:shadow-lg hover:shadow-sky-500/10 transition-all duration-300';
+    'rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-300 hover:border-[#0529f5] hover:text-white hover:bg-[#0529f5]/15 transition-colors duration-200';
 
   return (
-    <section className="max-w-7xl mx-auto px-4 md:px-10 py-6">
+    <section className="max-w-7xl mx-auto px-4 md:px-10 py-6 animate-fade-in">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-3">
           <h1
@@ -42,7 +42,7 @@ export default async function BrowseView({ type, genre, page }: Props) {
             {title}
           </h1>
           {genreName && (
-            <span className="rounded-full border border-sky-400/40 bg-sky-500/10 px-3 py-0.5 text-xs font-semibold text-sky-300">
+            <span className="rounded-full border border-[#0529f5] bg-[#0529f5]/15 px-3 py-0.5 text-xs font-semibold text-white">
               {genreName}
             </span>
           )}
@@ -57,18 +57,16 @@ export default async function BrowseView({ type, genre, page }: Props) {
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
           {results.map((item) => (
-            <div 
-              key={item.id} 
-              className="group bg-neutral-900 rounded-xl overflow-hidden border border-neutral-800 hover:border-sky-500/50 hover:shadow-lg hover:shadow-sky-500/10 transition-all duration-300 hover:scale-[1.02] flex flex-col"
-            >
-              <PosterCard
-                className="w-full"
-                href={type === 'tv' ? `/tv/${item.id}?season=1&episode=1` : `/watch/${item.id}`}
-                title={item.title || item.name || 'Untitled'}
-                posterPath={item.poster_path}
-                rating={item.vote_average}
-              />
-            </div>
+            <PosterCard
+              key={item.id}
+              className="w-full"
+              href={type === 'tv' ? `/tv/${item.id}?season=1&episode=1` : `/watch/${item.id}`}
+              mediaId={item.id}
+              mediaType={type}
+              title={item.title || item.name || 'Untitled'}
+              posterPath={item.poster_path}
+              rating={item.vote_average}
+            />
           ))}
         </div>
       )}

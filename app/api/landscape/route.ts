@@ -47,11 +47,23 @@ export async function GET(req: NextRequest) {
       ),
     ]);
 
-    const showData = showRes.ok ? await showRes.json() : null;
-    const seasonData = seasonRes.ok ? await seasonRes.json() : null;
+    const showData = showRes.ok
+      ? ((await showRes.json()) as {
+          backdrop_path?: string | null;
+          poster_path?: string | null;
+        })
+      : null;
+    const seasonData = seasonRes.ok
+      ? ((await seasonRes.json()) as {
+          episodes?: Array<{
+            episode_number?: number;
+            still_path?: string | null;
+          }>;
+        })
+      : null;
 
     const matchedEpisode = Array.isArray(seasonData?.episodes)
-      ? seasonData.episodes.find((ep: any) => ep.episode_number === episode)
+      ? seasonData.episodes.find((ep) => ep.episode_number === episode)
       : null;
 
     const landscapePath =
