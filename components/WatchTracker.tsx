@@ -1,16 +1,22 @@
 'use client';
 
 import { useEffect } from 'react';
-import { makeKey, readHistory, writeHistory } from '@/lib/watchHistory';
+import {
+  makeKey,
+  readHistory,
+  writeHistory,
+  upsertCloudHistoryEntry,
+} from '@/lib/watchHistory';
 
 const MIN_WATCH_SECONDS = 10; // Ignore brief clicks or accidental page visits
-const SAVE_INTERVAL_MS = 5000;  // Save every 5s during active playback
+const SAVE_INTERVAL_MS = 60_000; // Every 60s for low-end device friendliness
 
 export default function WatchTracker({
   id,
   mediaType,
   title,
   posterPath,
+  landscapePath,
   runtimeMinutes,
   season,
   episode,
@@ -19,6 +25,7 @@ export default function WatchTracker({
   mediaType: 'movie' | 'tv';
   title: string;
   posterPath?: string | null;
+  landscapePath?: string | null;
   runtimeMinutes?: number;
   season?: number;
   episode?: number;
@@ -41,6 +48,7 @@ export default function WatchTracker({
     let isPlaying = false;
     let lastTick: number | null = null;
     let lastSavedSecond = -1;
+    let lastCloudSyncedSecond = isSameEpisode ? (existing?.currentTime ?? -1) : -1;
     let receivedNativeTime = false;
 
     const startTracking = () => {
@@ -57,7 +65,6 @@ export default function WatchTracker({
         const delta = (now - lastTick) / 1000;
         if (delta > 0 && delta < 30) {
           sessionWatched += delta;
-          // Only advance currentTime via wall-clock if player isn't sending exact timestamps
           if (!receivedNativeTime) {
             currentTime = Math.min(duration, currentTime + delta);
           }
@@ -72,11 +79,11 @@ export default function WatchTracker({
       lastTick = null;
     };
 
-    const save = (force = false) => {
+    const save = (force = false, syncToCloud = false) => {
       if (sessionWatched < MIN_WATCH_SECONDS) return;
 
       const flooredTime = Math.floor(currentTime);
-      if (!force && flooredTime === lastSavedSecond) return;
+      if (!force && !syncToCloud && flooredTime === lastSavedSecond) return;
 
       try {
         const history = readHistory();
@@ -87,7 +94,7 @@ export default function WatchTracker({
           Math.max(1, Math.round((currentTime / duration) * 100))
         );
 
-        history[key] = {
+        const entry = {
           storageKey: key,
           id: stringId,
           mediaType,
@@ -95,14 +102,22 @@ export default function WatchTracker({
           episode,
           title,
           posterPath: posterPath || existing?.posterPath || null,
+          landscapePath:
+            landscapePath || (isSameEpisode ? existing?.landscapePath : null) || null,
           currentTime: flooredTime,
           duration: Math.round(duration),
           progressPercent,
           updatedAt: Date.now(),
         };
 
+        history[key] = entry;
         writeHistory(history);
         lastSavedSecond = flooredTime;
+
+        if (syncToCloud && flooredTime > lastCloudSyncedSecond) {
+          lastCloudSyncedSecond = flooredTime;
+          void upsertCloudHistoryEntry(entry);
+        }
       } catch (e) {
         console.error('Failed to sync watch history:', e);
       }
@@ -124,7 +139,6 @@ export default function WatchTracker({
           typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (!raw || typeof raw !== 'object') return;
 
-        // Ignore heavy MEDIA_DATA history dumps
         if (raw.type === 'MEDIA_DATA') return;
 
         const payload =
@@ -157,11 +171,11 @@ export default function WatchTracker({
           }
         } else if (eventName === 'pause') {
           pauseTracking();
-          save(true);
+          save(true, true);
         } else if (eventName === 'ended') {
           pauseTracking();
           currentTime = duration;
-          save(true);
+          save(true, true);
         }
       } catch {
         // Ignore unrelated window messages
@@ -172,7 +186,7 @@ export default function WatchTracker({
       tick();
       if (document.hidden) {
         lastTick = null;
-        save(true);
+        save(true, true);
       } else if (isPlaying) {
         lastTick = Date.now();
       }
@@ -181,7 +195,7 @@ export default function WatchTracker({
     const timer = setInterval(() => {
       if (!isPlaying) return;
       tick();
-      save(false);
+      save(false, true);
     }, SAVE_INTERVAL_MS);
 
     window.addEventListener('blur', handleWindowBlur);
@@ -196,9 +210,9 @@ export default function WatchTracker({
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onVisibility);
       tick();
-      save(true);
+      save(true, true);
     };
-  }, [id, mediaType, title, posterPath, runtimeMinutes, season, episode]);
+  }, [id, mediaType, title, posterPath, landscapePath, runtimeMinutes, season, episode]);
 
   return null;
 }

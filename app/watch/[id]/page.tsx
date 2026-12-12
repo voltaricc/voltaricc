@@ -75,11 +75,12 @@ export default async function MovieWatchPage({ params }: { params: Promise<{ id:
     <main className="min-h-screen bg-black text-white pb-24 overflow-x-hidden">
       <Header />
       <WatchTracker 
-        id={id} 
-        mediaType="movie" 
-        title={movieData?.title || 'Movie'} 
-        posterPath={movieData?.poster_path} 
-        runtimeMinutes={movieData?.runtime}
+      id={id} 
+      mediaType="movie" 
+      title={movieData?.title || 'Movie'} 
+      posterPath={movieData?.poster_path}
+      landscapePath={movieData?.backdrop_path}
+      runtimeMinutes={movieData?.runtime}
       />
       
       {movieData?.backdrop_path ? (

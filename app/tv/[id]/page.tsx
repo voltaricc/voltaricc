@@ -101,13 +101,14 @@ export default async function TVShowPage({
     <main className="min-h-screen bg-black text-white pb-24 overflow-x-hidden">
       <Header />
       <WatchTracker
-        id={id}
-        mediaType="tv"
-        title={showData?.name || 'TV Show'}
-        posterPath={showData?.poster_path}
-        runtimeMinutes={episodeRuntime}
-        season={seasonNumber}
-        episode={episodeNumber}
+      id={id}
+      mediaType="tv"
+      title={showData?.name || 'TV Show'}
+      posterPath={showData?.poster_path}
+      landscapePath={activeEpisodeObj?.still_path || showData?.backdrop_path}
+      runtimeMinutes={episodeRuntime}
+      season={seasonNumber}
+      episode={episodeNumber}
       />
 
       {showData?.backdrop_path ? (

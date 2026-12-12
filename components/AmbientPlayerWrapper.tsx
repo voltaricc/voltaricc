@@ -120,36 +120,62 @@ export default function AmbientPlayerWrapper({
   );
 
   // 1. Append saved &progress={seconds} when resuming an in-progress title/episode
+  const initialProgressRef = useRef<{
+    key: string;
+    seconds: number | null;
+  }>({ key: '', seconds: null });
+
   const resolvedUrl = useMemo(() => {
     if (!isClient || !mediaId || !mediaType) {
       return embedUrl;
     }
 
-    try {
-      const stringId = String(mediaId);
-      const key = makeKey(mediaType, stringId);
-      const history = readHistory();
-      const saved = history[key] || history[stringId];
+    const sessionKey = `${mediaType}:${String(mediaId)}:s${season ?? 1}:e${episode ?? 1}`;
 
-      const matchesEpisode =
-        mediaType === 'movie' ||
-        (saved?.season === season && saved?.episode === episode);
+    if (initialProgressRef.current.key !== sessionKey) {
+      let resumeSeconds: number | null = null;
+      try {
+        const stringId = String(mediaId);
+        const key = makeKey(mediaType, stringId);
+        const history = readHistory();
+        const saved = history[key] || history[stringId];
 
-      if (
-        saved &&
-        matchesEpisode &&
-        saved.currentTime > 15 &&
-        (saved.progressPercent ?? 0) < 95
-      ) {
-        const url = new URL(embedUrl);
-        url.searchParams.set('progress', String(Math.floor(saved.currentTime)));
-        return url.toString();
+        const matchesEpisode =
+          mediaType === 'movie' ||
+          ((saved?.season ?? 1) === (season ?? 1) &&
+            (saved?.episode ?? 1) === (episode ?? 1));
+
+        if (
+          saved &&
+          matchesEpisode &&
+          saved.currentTime > 15 &&
+          (saved.progressPercent ?? 0) < 95
+        ) {
+          resumeSeconds = Math.floor(saved.currentTime);
+        }
+      } catch {
+        resumeSeconds = null;
       }
-    } catch {
-      // Fall back to base embedUrl if URL parsing fails
+
+      initialProgressRef.current = {
+        key: sessionKey,
+        seconds: resumeSeconds,
+      };
     }
 
-    return embedUrl;
+    const savedSeconds = initialProgressRef.current.seconds;
+    if (savedSeconds === null || savedSeconds <= 0) {
+      return embedUrl;
+    }
+
+    try {
+      const url = new URL(embedUrl, window.location.origin);
+      url.searchParams.set('progress', String(savedSeconds));
+      return url.toString();
+    } catch {
+      const separator = embedUrl.includes('?') ? '&' : '?';
+      return `${embedUrl}${separator}progress=${savedSeconds}`;
+    }
   }, [isClient, embedUrl, mediaId, mediaType, season, episode]);
 
   const [paletteState, setPaletteState] = useState<{
