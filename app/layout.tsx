@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import FloatingNav from '@/components/FloatingNav';
 import { WatchlistProvider } from '@/context/WatchlistContext';
+import { Analytics } from '@vercel/analytics/next';
 
 export const metadata: Metadata = {
   title: 'Voltarix - Streaming Platform',
@@ -31,6 +32,7 @@ export default function RootLayout({
           {children}
           <FloatingNav />
         </WatchlistProvider>
+        <Analytics />
       </body>
     </html>
   );
