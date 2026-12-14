@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useWatchlist } from '@/context/WatchlistContext';
 
@@ -22,9 +22,14 @@ export default function WatchlistButton({
   const router = useRouter();
   const { isInWatchlist, toggleWatchlist, isAuthenticated } = useWatchlist();
   const [loading, setLoading] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const numericId = Number(mediaId);
-  const added = isInWatchlist(numericId, mediaType);
+  const added = mounted ? isInWatchlist(numericId, mediaType) : false;
 
   const handleToggle = async () => {
     if (loading) return;

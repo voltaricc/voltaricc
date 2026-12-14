@@ -16,11 +16,57 @@ type WatchlistItem = {
   vote_average: number | null;
 };
 
-const libraryLandscapeCache = new Map<string, string | null>();
+type LiveMediaMeta = {
+  landscapePath: string | null;
+  posterPath: string | null;
+  rating: number | null;
+};
+
+const libraryMetaCache = new Map<string, LiveMediaMeta>();
+
+async function fetchLiveMediaMeta(
+  mediaType: 'movie' | 'tv',
+  mediaId: number,
+  fallbackPoster: string | null,
+  fallbackRating: number | null
+): Promise<LiveMediaMeta> {
+  const params = new URLSearchParams({
+    mediaType,
+    id: String(mediaId),
+  });
+
+  const res = await fetch(`/api/landscape?${params.toString()}`);
+  if (res.ok) {
+    const json = (await res.json()) as {
+      landscapePath?: string | null;
+      posterPath?: string | null;
+      voteAverage?: number | null;
+      vote_average?: number | null;
+      poster_path?: string | null;
+    };
+
+    return {
+      landscapePath: json.landscapePath ?? null,
+      posterPath: json.posterPath ?? json.poster_path ?? fallbackPoster,
+      rating:
+        typeof json.voteAverage === 'number'
+          ? json.voteAverage
+          : typeof json.vote_average === 'number'
+            ? json.vote_average
+            : fallbackRating,
+    };
+  }
+
+  return {
+    landscapePath: null,
+    posterPath: fallbackPoster,
+    rating: fallbackRating,
+  };
+}
 
 export default function LibraryPage() {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
-  const [landscapes, setLandscapes] = useState<Record<string, string | null>>({});
+  const [liveMeta, setLiveMeta] = useState<Record<string, LiveMediaMeta>>({});
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const { isInWatchlist, isAuthenticated } = useWatchlist();
@@ -54,34 +100,32 @@ export default function LibraryPage() {
         const items = (data as WatchlistItem[]) || [];
         if (!cancelled) setWatchlist(items);
 
-        // Resolve widescreen backdrops for library cards
-        const updates: Record<string, string | null> = {};
+        // Resolve widescreen backdrops and live ratings/posters for library cards
+        const updates: Record<string, LiveMediaMeta> = {};
         await Promise.all(
           items.map(async (item) => {
             const key = `${item.media_type}-${item.media_id}`;
-            if (libraryLandscapeCache.has(key)) {
-              updates[key] = libraryLandscapeCache.get(key) ?? null;
+            if (libraryMetaCache.has(key)) {
+              updates[key] = libraryMetaCache.get(key)!;
               return;
             }
             try {
-              const params = new URLSearchParams({
-                mediaType: item.media_type,
-                id: String(item.media_id),
-              });
-              const res = await fetch(`/api/landscape?${params.toString()}`);
-              if (!res.ok) return;
-              const json = (await res.json()) as { landscapePath?: string | null };
-              const path = json.landscapePath ?? null;
-              libraryLandscapeCache.set(key, path);
-              updates[key] = path;
+              const meta = await fetchLiveMediaMeta(
+                item.media_type,
+                item.media_id,
+                item.poster_path,
+                item.vote_average
+              );
+              libraryMetaCache.set(key, meta);
+              updates[key] = meta;
             } catch {
-              // Keep poster fallback if landscape lookup fails
+              // Keep poster/rating fallback if lookup fails
             }
           })
         );
 
         if (!cancelled && Object.keys(updates).length > 0) {
-          setLandscapes((prev) => ({ ...prev, ...updates }));
+          setLiveMeta((prev) => ({ ...prev, ...updates }));
         }
       } catch (err) {
         console.error('Could not load watchlist:', err);
@@ -150,6 +194,7 @@ export default function LibraryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {visibleWatchlist.map((item) => {
               const key = `${item.media_type}-${item.media_id}`;
+              const meta = liveMeta[key];
               return (
                 <PosterCard
                   key={item.id}
@@ -162,9 +207,9 @@ export default function LibraryPage() {
                   mediaId={item.media_id}
                   mediaType={item.media_type}
                   title={item.title}
-                  posterPath={item.poster_path}
-                  landscapePath={landscapes[key]}
-                  rating={item.vote_average ?? undefined}
+                  posterPath={meta?.posterPath ?? item.poster_path}
+                  landscapePath={meta?.landscapePath}
+                  rating={meta?.rating ?? item.vote_average ?? undefined}
                 />
               );
             })}

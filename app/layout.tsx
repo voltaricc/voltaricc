@@ -1,7 +1,9 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import './globals.css';
 import FloatingNav from '@/components/FloatingNav';
 import { WatchlistProvider } from '@/context/WatchlistContext';
+import { MiniPlayerProvider } from '@/context/MiniPlayerContext';
 
 export const metadata: Metadata = {
   title: 'Voltarix - Streaming Platform',
@@ -28,8 +30,12 @@ export default function RootLayout({
       </head>
       <body className="bg-black text-white antialiased min-h-screen">
         <WatchlistProvider>
-          {children}
-          <FloatingNav />
+          <Suspense fallback={null}>
+            <MiniPlayerProvider>
+              {children}
+              <FloatingNav />
+            </MiniPlayerProvider>
+          </Suspense>
         </WatchlistProvider>
       </body>
     </html>

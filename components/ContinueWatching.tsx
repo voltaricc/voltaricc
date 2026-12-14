@@ -2,9 +2,11 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { getSupabase } from '@/lib/supabase/client';
 import {
   getSortedHistory,
   resumeHref,
+  syncCloudHistory,
   HISTORY_EVENT,
   type HistoryEntry,
 } from '@/lib/watchHistory';
@@ -71,11 +73,22 @@ export default function ContinueWatching() {
     };
 
     load();
+    void syncCloudHistory();
+
+    const supabase = getSupabase();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+        void syncCloudHistory();
+      }
+    });
 
     window.addEventListener(HISTORY_EVENT, load);
     window.addEventListener('storage', load);
     return () => {
       cancelled = true;
+      subscription.unsubscribe();
       window.removeEventListener(HISTORY_EVENT, load);
       window.removeEventListener('storage', load);
     };

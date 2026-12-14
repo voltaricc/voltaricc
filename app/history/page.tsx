@@ -3,11 +3,13 @@
 import { useState, useEffect } from 'react';
 import Header from '@/components/Header';
 import Link from 'next/link';
+import { getSupabase } from '@/lib/supabase/client';
 import {
   getSortedHistory,
   readHistory,
-  writeHistory,
   resumeHref,
+  syncCloudHistory,
+  removeHistoryEntry,
   HISTORY_KEY,
   HISTORY_EVENT,
   type HistoryEntry,
@@ -21,9 +23,11 @@ export default function HistoryPage() {
   const [landscapes, setLandscapes] = useState<Record<string, string | null>>({});
 
   useEffect(() => {
+    let cancelled = false;
+
     const loadHistory = async () => {
       const sorted = getSortedHistory();
-      setHistoryItems(sorted);
+      if (!cancelled) setHistoryItems(sorted);
 
       const updates: Record<string, string | null> = {};
 
@@ -55,27 +59,57 @@ export default function HistoryPage() {
         })
       );
 
-      if (Object.keys(updates).length > 0) {
+      if (!cancelled && Object.keys(updates).length > 0) {
         setLandscapes((prev) => ({ ...prev, ...updates }));
       }
     };
 
     loadHistory();
+    void syncCloudHistory();
+
+    const supabase = getSupabase();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+        void syncCloudHistory();
+      }
+    });
 
     window.addEventListener(HISTORY_EVENT, loadHistory);
     window.addEventListener('storage', loadHistory);
     return () => {
+      cancelled = true;
+      subscription.unsubscribe();
       window.removeEventListener(HISTORY_EVENT, loadHistory);
       window.removeEventListener('storage', loadHistory);
     };
   }, []);
 
-  // Clears all saved entries from localStorage and notifies listening components
-  const clearHistory = () => {
+  // Clears all saved entries from localStorage + Supabase and notifies listening components
+  const clearHistory = async () => {
     if (window.confirm('Are you sure you want to clear your watch history?')) {
+      const keys = Object.keys(readHistory());
       localStorage.removeItem(HISTORY_KEY);
       setHistoryItems([]);
       window.dispatchEvent(new Event(HISTORY_EVENT));
+
+      try {
+        const supabase = getSupabase();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session?.user) {
+          await supabase
+            .from('watch_history')
+            .delete()
+            .eq('user_id', session.user.id);
+        }
+      } catch (e) {
+        console.error('Failed to clear cloud watch history:', e);
+      }
+
+      void keys;
     }
   };
 
@@ -83,9 +117,7 @@ export default function HistoryPage() {
   const removeItem = (itemKey: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const history = readHistory();
-    delete history[itemKey];
-    writeHistory(history);
+    void removeHistoryEntry(itemKey);
   };
 
   return (

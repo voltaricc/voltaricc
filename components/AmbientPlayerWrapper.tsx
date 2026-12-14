@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { makeKey, readHistory } from '@/lib/watchHistory';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useMiniPlayer } from '@/context/MiniPlayerContext';
 
 const emptySubscribe = () => () => {};
 const getClientSnapshot = () => true;
@@ -37,27 +38,23 @@ function buildAmbientGradient(primary: string, secondary: string): string {
   `;
 }
 
-function isFromPlayerFrame(
-  source: MessageEventSource | null,
-  iframeWin: Window | null
-): boolean {
-  if (!iframeWin || !source) return true;
-  if (source === iframeWin) return true;
+function isFromPlayerFrame(source: MessageEventSource | null): boolean {
+  if (!source || typeof window === 'undefined') return true;
+  if (source === window) return false;
 
   try {
     let current = source as Window;
     for (let i = 0; i < 5; i++) {
+      if (current === window) return true;
       const parent = current.parent;
       if (!parent || parent === current) break;
-      if (parent === iframeWin) return true;
       current = parent;
     }
   } catch {
-    // Allow non-self-origin messages if cross-origin parent traversal is blocked
     return true;
   }
 
-  return false;
+  return true;
 }
 
 // Normalises string or nested object postMessage payloads into a common shape
@@ -118,65 +115,46 @@ export default function AmbientPlayerWrapper({
     getClientSnapshot,
     getServerSnapshot
   );
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { registerSession, setDockTarget } = useMiniPlayer();
 
-  // 1. Append saved &progress={seconds} when resuming an in-progress title/episode
-  const initialProgressRef = useRef<{
-    key: string;
-    seconds: number | null;
-  }>({ key: '', seconds: null });
-
-  const resolvedUrl = useMemo(() => {
-    if (!isClient || !mediaId || !mediaType) {
-      return embedUrl;
+  const href = useMemo(() => {
+    if (mediaType === 'movie' && mediaId) return `/watch/${String(mediaId)}`;
+    if (mediaType === 'tv' && mediaId) {
+      const s = searchParams.get('season') || String(season ?? 1);
+      const e = searchParams.get('episode') || String(episode ?? 1);
+      return `/tv/${String(mediaId)}?season=${s}&episode=${e}`;
     }
+    return pathname || '/';
+  }, [mediaType, mediaId, season, episode, pathname, searchParams]);
 
-    const sessionKey = `${mediaType}:${String(mediaId)}:s${season ?? 1}:e${episode ?? 1}`;
-
-    if (initialProgressRef.current.key !== sessionKey) {
-      let resumeSeconds: number | null = null;
-      try {
-        const stringId = String(mediaId);
-        const key = makeKey(mediaType, stringId);
-        const history = readHistory();
-        const saved = history[key] || history[stringId];
-
-        const matchesEpisode =
-          mediaType === 'movie' ||
-          ((saved?.season ?? 1) === (season ?? 1) &&
-            (saved?.episode ?? 1) === (episode ?? 1));
-
-        if (
-          saved &&
-          matchesEpisode &&
-          saved.currentTime > 15 &&
-          (saved.progressPercent ?? 0) < 95
-        ) {
-          resumeSeconds = Math.floor(saved.currentTime);
-        }
-      } catch {
-        resumeSeconds = null;
-      }
-
-      initialProgressRef.current = {
-        key: sessionKey,
-        seconds: resumeSeconds,
+  const { resolvedUrl, sessionKey, isMini, toggleMini } = isClient
+    ? registerSession({
+        embedUrl,
+        title,
+        mediaId,
+        mediaType,
+        season,
+        episode,
+        href,
+      })
+    : {
+        resolvedUrl: embedUrl,
+        sessionKey: `url:${embedUrl}`,
+        isMini: false,
+        toggleMini: () => {},
       };
-    }
 
-    const savedSeconds = initialProgressRef.current.seconds;
-    if (savedSeconds === null || savedSeconds <= 0) {
-      return embedUrl;
-    }
+  const dockRef = useRef<HTMLDivElement | null>(null);
 
-    try {
-      const url = new URL(embedUrl, window.location.origin);
-      url.searchParams.set('progress', String(savedSeconds));
-      return url.toString();
-    } catch {
-      const separator = embedUrl.includes('?') ? '&' : '?';
-      return `${embedUrl}${separator}progress=${savedSeconds}`;
-    }
-  }, [isClient, embedUrl, mediaId, mediaType, season, episode]);
+  useEffect(() => {
+    if (!isClient) return;
+    setDockTarget(dockRef.current, sessionKey);
+    return () => {
+      setDockTarget(null, sessionKey);
+    };
+  }, [isClient, sessionKey, setDockTarget, isMini]);
 
   const [paletteState, setPaletteState] = useState<{
     imagePath: string | null | undefined;
@@ -200,12 +178,10 @@ export default function AmbientPlayerWrapper({
     pulseBoost: false,
   });
 
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastPhaseTickRef = useRef(0);
   const lastPhaseMediaTimeRef = useRef<number | null>(null);
   const lastNativeTimeUpdateRef = useRef(0);
   const pulseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [miniMode, setMiniMode] = useState(false);
 
   const safePalette =
     imagePath && paletteState.imagePath === imagePath && paletteState.colors.length > 0
@@ -222,7 +198,6 @@ export default function AmbientPlayerWrapper({
       : phase;
   const pulseBoost = playback.url === resolvedUrl ? Boolean(playback.pulseBoost) : false;
 
-  // Reset timer refs whenever the active stream URL changes
   useEffect(() => {
     lastPhaseTickRef.current = 0;
     lastPhaseMediaTimeRef.current = null;
@@ -234,7 +209,7 @@ export default function AmbientPlayerWrapper({
     }
   }, [resolvedUrl]);
 
-  // 2. Sample artwork colours safely with cancellation and fallback reset
+  // Sample artwork colours safely with cancellation and fallback reset
   useEffect(() => {
     if (!imagePath) return;
 
@@ -272,7 +247,6 @@ export default function AmbientPlayerWrapper({
           }
         }
 
-        // Prioritize vivid pixels and pick distinct colours so phase shifts are visible
         candidates.sort((a, b) => b.score - a.score);
         const picked: typeof candidates = [];
         for (const c of candidates) {
@@ -310,7 +284,7 @@ export default function AmbientPlayerWrapper({
     };
   }, [imagePath]);
 
-  // 3. Listen to player postMessage events (objects or JSON strings)
+  // Listen to player postMessage events (objects or JSON strings)
   useEffect(() => {
     const triggerPulse = () => {
       setPlayback((prev) => ({
@@ -330,9 +304,7 @@ export default function AmbientPlayerWrapper({
 
     const handleMessage = (event: MessageEvent) => {
       if (event.origin === window.location.origin) return;
-
-      const iframeWin = iframeRef.current?.contentWindow ?? null;
-      if (!isFromPlayerFrame(event.source, iframeWin)) return;
+      if (!isFromPlayerFrame(event.source)) return;
 
       const parsed = parsePlayerMessage(event.data);
       try {
@@ -475,7 +447,7 @@ export default function AmbientPlayerWrapper({
           aria-hidden="true"
           style={{ transform: 'translate3d(0, 0, 0)' }}
           className={`pointer-events-none select-none absolute -inset-24 md:-inset-32 transition-[opacity,transform] duration-700 ease-out ${
-            miniMode
+            isMini
               ? 'opacity-25 scale-[0.98]'
               : isPlaying
                 ? pulseBoost
@@ -516,12 +488,12 @@ export default function AmbientPlayerWrapper({
             backgroundColor: toRgba(activeColors.primary, 0.72),
           }}
           className={`pointer-events-none select-none absolute -inset-2 rounded-3xl blur-2xl transition-[opacity,transform,background-color] duration-[1400ms] ease-in-out ${
-            miniMode ? 'opacity-20' : isPlaying ? 'opacity-100' : 'opacity-25'
+            isMini ? 'opacity-20' : isPlaying ? 'opacity-100' : 'opacity-25'
           }`}
         />
 
         {/* Docked Slot Placeholder (prevents layout jump while in Mini Player) */}
-        {miniMode && (
+        {isMini && (
           <div className="relative w-full aspect-video bg-neutral-950/90 rounded-2xl flex flex-col items-center justify-center gap-3 px-6 text-center shadow-2xl">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#6e85ff]">
               <span className="h-2 w-2 rounded-full bg-[#0529f5] animate-pulse" />
@@ -532,7 +504,7 @@ export default function AmbientPlayerWrapper({
             </p>
             <button
               type="button"
-              onClick={() => setMiniMode(false)}
+              onClick={toggleMini}
               className="px-4 py-2 rounded-full text-xs font-semibold bg-[#0529f5] hover:bg-[#1e3fff] text-white transition-colors cursor-pointer shadow-lg"
             >
               Dock Back to Player
@@ -540,42 +512,16 @@ export default function AmbientPlayerWrapper({
           </div>
         )}
 
-        {/* Persistent Player Frame (single iframe keeps playback alive across mode switches) */}
+        {/* Docked Player Slot (receives portal from MiniPlayerProvider) */}
         <div
           key="player-frame"
-          style={{ transform: 'translate3d(0, 0, 0)' }}
-          className={
-            miniMode
-              ? 'fixed bottom-20 xl:bottom-4 right-4 sm:right-6 z-50 w-72 sm:w-96 bg-neutral-950 rounded-2xl overflow-hidden border border-[#0529f5]/60 shadow-2xl shadow-black/90 flex flex-col-reverse'
-              : 'relative w-full aspect-video bg-neutral-950 rounded-2xl overflow-hidden shadow-2xl'
-          }
+          style={{
+            transform: 'translate3d(0, 0, 0)',
+            display: isMini ? 'none' : undefined,
+          }}
+          className="relative w-full aspect-video bg-neutral-950 rounded-2xl overflow-hidden shadow-2xl"
         >
-          <div className={miniMode ? 'w-full aspect-video' : 'w-full h-full'}>
-            <iframe
-              ref={iframeRef}
-              src={resolvedUrl}
-              className="w-full h-full border-0"
-              allowFullScreen
-              allow="encrypted-media; autoplay *; fullscreen *; picture-in-picture *"
-              title={title}
-            />
-          </div>
-
-          {miniMode && (
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-neutral-900/95 border-b border-white/10">
-              <span className="text-[11px] font-semibold text-neutral-200 truncate">
-                {title}
-              </span>
-              <button
-                type="button"
-                onClick={() => setMiniMode(false)}
-                aria-label="Dock mini player back to page"
-                className="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-[#0529f5] hover:text-white text-neutral-200 border border-white/10 transition-colors cursor-pointer"
-              >
-                Dock
-              </button>
-            </div>
-          )}
+          <div ref={dockRef} className="w-full h-full" />
         </div>
       </div>
 
@@ -583,8 +529,8 @@ export default function AmbientPlayerWrapper({
       <div className="relative z-10 mt-3 flex items-center justify-end gap-2">
         <button
           type="button"
-          onClick={() => setMiniMode((prev) => !prev)}
-          aria-pressed={miniMode}
+          onClick={toggleMini}
+          aria-pressed={isMini}
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-neutral-900/90 hover:bg-neutral-800 hover:border-[#0529f5] text-neutral-200 border border-white/15 transition-colors cursor-pointer"
         >
           <svg
@@ -600,7 +546,7 @@ export default function AmbientPlayerWrapper({
             <rect x="3" y="4" width="18" height="14" rx="2" />
             <rect x="12" y="10" width="7" height="5" rx="1" fill="currentColor" />
           </svg>
-          {miniMode ? 'Dock Back to Player' : 'Mini Player'}
+          {isMini ? 'Dock Back to Player' : 'Mini Player'}
         </button>
       </div>
     </div>

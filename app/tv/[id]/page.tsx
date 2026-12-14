@@ -4,6 +4,22 @@ import WatchTracker from '@/components/WatchTracker';
 import WatchlistButton from '@/components/WatchlistButton';
 import CastRow from '@/components/CastRow';
 import AmbientPlayerWrapper from '@/components/AmbientPlayerWrapper';
+import PosterCard from '@/components/PosterCard';
+
+interface TVVideo {
+  key?: string;
+  site?: string;
+  type?: string;
+  official?: boolean;
+}
+
+interface RecommendedShow {
+  id: number;
+  name?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  vote_average?: number;
+}
 
 interface TVShowDetailsResponse {
   name?: string;
@@ -14,6 +30,10 @@ interface TVShowDetailsResponse {
   first_air_date?: string;
   number_of_seasons?: number;
   episode_run_time?: number[];
+  genres?: Array<{
+    id: number;
+    name: string;
+  }>;
   seasons?: TVSeason[];
   credits?: {
     cast?: Array<{
@@ -28,6 +48,12 @@ interface TVShowDetailsResponse {
       iso_3166_1?: string;
       rating?: string;
     }>;
+  };
+  videos?: {
+    results?: TVVideo[];
+  };
+  recommendations?: {
+    results?: RecommendedShow[];
   };
 }
 
@@ -47,6 +73,19 @@ function getTVCertification(showData: TVShowDetailsResponse | null): string | nu
   }
 
   return null;
+}
+
+function getYoutubeTrailerUrl(showData: TVShowDetailsResponse | null): string | null {
+  const videos = showData?.videos?.results;
+  if (!Array.isArray(videos)) return null;
+
+  const youtubeVideos = videos.filter((v) => v.site === 'YouTube' && v.key);
+  const picked =
+    youtubeVideos.find((v) => v.type === 'Trailer' && v.official) ||
+    youtubeVideos.find((v) => v.type === 'Trailer') ||
+    youtubeVideos.find((v) => v.type === 'Teaser');
+
+  return picked?.key ? `https://www.youtube.com/watch?v=${picked.key}` : null;
 }
 
 export default async function TVShowPage({
@@ -73,7 +112,7 @@ export default async function TVShowPage({
     try {
       const [showRes, seasonRes] = await Promise.all([
         fetch(
-          `https://api.themoviedb.org/3/tv/${id}?api_key=${apiKey}&append_to_response=credits,content_ratings`,
+          `https://api.themoviedb.org/3/tv/${id}?api_key=${apiKey}&append_to_response=credits,content_ratings,videos,recommendations`,
           { next: { revalidate: 3600 } }
         ),
         fetch(
@@ -95,6 +134,9 @@ export default async function TVShowPage({
     activeEpisodeObj?.runtime || showData?.episode_run_time?.[0] || 45;
 
   const ageRating = getTVCertification(showData);
+  const trailerUrl = getYoutubeTrailerUrl(showData);
+  const genres = showData?.genres || [];
+  const similarShows = (showData?.recommendations?.results || []).slice(0, 12);
   const embedUrl = `https://vidy.st/tv/${id}/${currentSeason}/${currentEpisode}?episodeSelector=true&nextEpisode=true&autoplayNextEpisode=true&color=0529F5`;
 
   return (
@@ -162,23 +204,47 @@ export default async function TVShowPage({
                   )}
                 </div>
 
-                {/* Age / PG Rating Pill (UK primary, US fallback) */}
-                {ageRating && (
-                  <div>
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase bg-neutral-900/90 text-neutral-200 border border-white/15 shadow-sm">
-                      {ageRating}
-                    </span>
+                {/* Age / PG Rating & Genres */}
+                {(ageRating || genres.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ageRating && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase bg-neutral-900/90 text-neutral-200 border border-white/15 shadow-sm">
+                        {ageRating}
+                      </span>
+                    )}
+                    {genres.map((genre) => (
+                      <span
+                        key={genre.id}
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-neutral-900/70 text-neutral-300 border border-neutral-800"
+                      >
+                        {genre.name}
+                      </span>
+                    ))}
                   </div>
                 )}
               </div>
 
-              <WatchlistButton
-                mediaId={id}
-                mediaType="tv"
-                title={showData.name || 'TV Show'}
-                posterPath={showData.poster_path}
-                voteAverage={showData.vote_average}
-              />
+              <div className="flex flex-wrap items-center gap-2.5">
+                {trailerUrl && (
+                  <a
+                    href={trailerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white border border-neutral-800 hover:border-[#0529f5] transition-colors"
+                  >
+                    <span>▶</span>
+                    <span>Watch Trailer</span>
+                  </a>
+                )}
+
+                <WatchlistButton
+                  mediaId={id}
+                  mediaType="tv"
+                  title={showData.name || 'TV Show'}
+                  posterPath={showData.poster_path}
+                  voteAverage={showData.vote_average}
+                />
+              </div>
             </div>
           </div>
         )}
@@ -200,6 +266,34 @@ export default async function TVShowPage({
           <div className="relative z-10">
             <CastRow cast={showData.credits?.cast || []} limit={10} />
           </div>
+        )}
+
+        {/* More Like This */}
+        {showData && similarShows.length > 0 && (
+          <section className="relative z-10 pt-2 space-y-3">
+            <h2
+              className="text-lg md:text-xl font-bold tracking-wide text-white"
+              style={{ fontFamily: "'YouTube Sans', sans-serif" }}
+            >
+              More Like This
+            </h2>
+            <div className="flex gap-4 overflow-x-auto pb-4 pt-1 custom-scrollbar scroll-smooth">
+              {similarShows.map((item) => (
+                <div key={item.id} className="flex-none w-[220px] md:w-[260px]">
+                  <PosterCard
+                    aspect="video"
+                    href={`/tv/${item.id}?season=1&episode=1`}
+                    mediaId={item.id}
+                    mediaType="tv"
+                    title={item.name || 'TV Show'}
+                    posterPath={item.poster_path ?? null}
+                    landscapePath={item.backdrop_path ?? undefined}
+                    rating={item.vote_average}
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </div>
     </main>
