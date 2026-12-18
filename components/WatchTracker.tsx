@@ -114,7 +114,7 @@ export default function WatchTracker({
         writeHistory(history);
         lastSavedSecond = flooredTime;
 
-        if (syncToCloud && flooredTime > lastCloudSyncedSecond) {
+        if (syncToCloud && flooredTime !== lastCloudSyncedSecond) {
           lastCloudSyncedSecond = flooredTime;
           void upsertCloudHistoryEntry(entry);
         }

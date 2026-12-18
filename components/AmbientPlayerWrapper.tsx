@@ -117,7 +117,14 @@ export default function AmbientPlayerWrapper({
   );
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { registerSession, setDockTarget } = useMiniPlayer();
+  const {
+    session: activeSession,
+    isMini: globalIsMini,
+    getSessionMeta,
+    activateSession,
+    toggleMini: contextToggleMini,
+    setDockTarget,
+  } = useMiniPlayer();
 
   const href = useMemo(() => {
     if (mediaType === 'movie' && mediaId) return `/watch/${String(mediaId)}`;
@@ -129,32 +136,53 @@ export default function AmbientPlayerWrapper({
     return pathname || '/';
   }, [mediaType, mediaId, season, episode, pathname, searchParams]);
 
-  const { resolvedUrl, sessionKey, isMini, toggleMini } = isClient
-    ? registerSession({
-        embedUrl,
-        title,
-        mediaId,
-        mediaType,
-        season,
-        episode,
-        href,
-      })
-    : {
-        resolvedUrl: embedUrl,
-        sessionKey: `url:${embedUrl}`,
-        isMini: false,
-        toggleMini: () => {},
-      };
+  const sessionMeta = useMemo(
+    () =>
+      isClient
+        ? getSessionMeta({ embedUrl, mediaId, mediaType, season, episode })
+        : { resolvedUrl: embedUrl, sessionKey: `url:${embedUrl}` },
+    [isClient, getSessionMeta, embedUrl, mediaId, mediaType, season, episode]
+  );
+
+  const { resolvedUrl, sessionKey } = sessionMeta;
+  const isMini = activeSession?.sessionKey === sessionKey ? globalIsMini : false;
+
+  const toggleMini = () => {
+    contextToggleMini({
+      embedUrl,
+      title,
+      mediaId,
+      mediaType,
+      season,
+      episode,
+      href,
+    });
+  };
 
   const dockRef = useRef<HTMLDivElement | null>(null);
 
+  // Boot the video embed automatically in the main player on mount / route change
+  useEffect(() => {
+    if (!isClient) return;
+    activateSession({
+      embedUrl,
+      title,
+      mediaId,
+      mediaType,
+      season,
+      episode,
+      href,
+    });
+  }, [isClient, activateSession, embedUrl, title, mediaId, mediaType, season, episode, href]);
+
+  // Register the main player slot element so the persistent iframe docks directly over it
   useEffect(() => {
     if (!isClient) return;
     setDockTarget(dockRef.current, sessionKey);
     return () => {
       setDockTarget(null, sessionKey);
     };
-  }, [isClient, sessionKey, setDockTarget, isMini]);
+  }, [isClient, sessionKey, setDockTarget]);
 
   const [paletteState, setPaletteState] = useState<{
     imagePath: string | null | undefined;
@@ -492,36 +520,31 @@ export default function AmbientPlayerWrapper({
           }`}
         />
 
-        {/* Docked Slot Placeholder (prevents layout jump while in Mini Player) */}
-        {isMini && (
-          <div className="relative w-full aspect-video bg-neutral-950/90 rounded-2xl flex flex-col items-center justify-center gap-3 px-6 text-center shadow-2xl">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#6e85ff]">
-              <span className="h-2 w-2 rounded-full bg-[#0529f5] animate-pulse" />
-              Playing in Mini Player
-            </div>
-            <p className="text-sm text-neutral-300 font-medium line-clamp-1 max-w-md">
-              {title}
-            </p>
-            <button
-              type="button"
-              onClick={toggleMini}
-              className="px-4 py-2 rounded-full text-xs font-semibold bg-[#0529f5] hover:bg-[#1e3fff] text-white transition-colors cursor-pointer shadow-lg"
-            >
-              Dock Back to Player
-            </button>
-          </div>
-        )}
-
-        {/* Docked Player Slot (receives portal from MiniPlayerProvider) */}
+        {/* Docked Player Slot (persistent iframe aligns over this box; shows placeholder when mini) */}
         <div
+          ref={dockRef}
           key="player-frame"
-          style={{
-            transform: 'translate3d(0, 0, 0)',
-            display: isMini ? 'none' : undefined,
-          }}
-          className="relative w-full aspect-video bg-neutral-950 rounded-2xl overflow-hidden shadow-2xl"
+          style={{ transform: 'translate3d(0, 0, 0)' }}
+          className="relative w-full aspect-video bg-neutral-950/90 rounded-2xl overflow-hidden shadow-2xl"
         >
-          <div ref={dockRef} className="w-full h-full" />
+          {isMini && (
+            <div className="w-full h-full flex flex-col items-center justify-center gap-3 px-6 text-center">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#6e85ff]">
+                <span className="h-2 w-2 rounded-full bg-[#0529f5] animate-pulse" />
+                Playing in Mini Player
+              </div>
+              <p className="text-sm text-neutral-300 font-medium line-clamp-1 max-w-md">
+                {title}
+              </p>
+              <button
+                type="button"
+                onClick={toggleMini}
+                className="px-4 py-2 rounded-full text-xs font-semibold bg-[#0529f5] hover:bg-[#1e3fff] text-white transition-colors cursor-pointer shadow-lg"
+              >
+                Dock Back to Player
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

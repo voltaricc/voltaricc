@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { getSupabase } from '@/lib/supabase/client';
 import {
   getSortedHistory,
-  readHistory,
   resumeHref,
   syncCloudHistory,
   removeHistoryEntry,
@@ -89,7 +88,6 @@ export default function HistoryPage() {
   // Clears all saved entries from localStorage + Supabase and notifies listening components
   const clearHistory = async () => {
     if (window.confirm('Are you sure you want to clear your watch history?')) {
-      const keys = Object.keys(readHistory());
       localStorage.removeItem(HISTORY_KEY);
       setHistoryItems([]);
       window.dispatchEvent(new Event(HISTORY_EVENT));
@@ -100,16 +98,17 @@ export default function HistoryPage() {
           data: { session },
         } = await supabase.auth.getSession();
         if (session?.user) {
-          await supabase
+          const { error } = await supabase
             .from('watch_history')
             .delete()
             .eq('user_id', session.user.id);
+          if (error) {
+            console.error('Failed to clear cloud watch history:', error);
+          }
         }
       } catch (e) {
         console.error('Failed to clear cloud watch history:', e);
       }
-
-      void keys;
     }
   };
 

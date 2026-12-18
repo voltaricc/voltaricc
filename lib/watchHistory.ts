@@ -71,17 +71,17 @@ function toCloudPayload(userId: string, entry: HistoryEntry) {
   return {
     user_id: userId,
     storage_key: entry.storageKey,
-    media_id: entry.id,
+    media_id: String(entry.id),
     media_type: entry.mediaType,
     season: entry.season ?? null,
     episode: entry.episode ?? null,
     title: entry.title,
     poster_path: entry.posterPath ?? null,
     landscape_path: entry.landscapePath ?? null,
-    current_time_seconds: entry.currentTime,
-    duration_seconds: entry.duration,
-    progress_percent: entry.progressPercent,
-    updated_at: new Date(entry.updatedAt).toISOString(),
+    current_time_seconds: Math.max(0, Math.floor(entry.currentTime || 0)),
+    duration_seconds: Math.max(0, Math.round(entry.duration || 0)),
+    progress_percent: Math.min(100, Math.max(0, Math.round(entry.progressPercent || 0))),
+    updated_at: new Date(entry.updatedAt || Date.now()).toISOString(),
   };
 }
 
@@ -122,68 +122,87 @@ export async function upsertCloudHistoryEntry(entry: HistoryEntry): Promise<void
   }
 }
 
+let activeCloudSync: Promise<void> | null = null;
+
 export async function syncCloudHistory(): Promise<void> {
   if (typeof window === 'undefined') return;
-  try {
-    const supabase = getSupabase();
-    const { data: { session } } = await supabase.auth.getSession();
-    const user = session?.user;
-    if (!user) return;
+  if (activeCloudSync) return activeCloudSync;
 
-    const { data, error } = await supabase
-      .from('watch_history')
-      .select('*')
-      .eq('user_id', user.id);
+  activeCloudSync = (async () => {
+    try {
+      const supabase = getSupabase();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) return;
 
-    if (error || !data) {
-      if (error) console.error('Failed to fetch cloud watch history:', error);
-      return;
-    }
-
-    const localMap = readHistory();
-    const mergedMap: Record<string, HistoryEntry> = { ...localMap };
-    const toPush: HistoryEntry[] = [];
-    let localChanged = false;
-    const cloudKeys = new Set<string>();
-
-    for (const rawRow of data as CloudHistoryRow[]) {
-      const cloudEntry = fromCloudRow(rawRow);
-      cloudKeys.add(cloudEntry.storageKey);
-      const localEntry = localMap[cloudEntry.storageKey];
-
-      if (!localEntry || cloudEntry.updatedAt > (localEntry.updatedAt || 0)) {
-        mergedMap[cloudEntry.storageKey] = {
-          ...cloudEntry,
-          landscapePath: cloudEntry.landscapePath || localEntry?.landscapePath || null,
-          posterPath: cloudEntry.posterPath || localEntry?.posterPath || null,
-        };
-        localChanged = true;
-      } else if ((localEntry.updatedAt || 0) > cloudEntry.updatedAt) {
-        toPush.push(localEntry);
-      }
-    }
-
-    for (const [key, localEntry] of Object.entries(localMap)) {
-      if (!cloudKeys.has(key) && localEntry.storageKey) {
-        toPush.push(localEntry);
-      }
-    }
-
-    if (localChanged) {
-      writeHistory(mergedMap);
-    }
-
-    if (toPush.length > 0) {
-      await supabase
+      const { data, error } = await supabase
         .from('watch_history')
-        .upsert(
-          toPush.map((entry) => toCloudPayload(user.id, entry)),
-          { onConflict: 'user_id,storage_key' }
-        );
+        .select('*')
+        .eq('user_id', user.id);
+
+      if (error || !data) {
+        if (error) console.error('Failed to fetch cloud watch history:', error);
+        return;
+      }
+
+      const localMap = readHistory();
+      const mergedMap: Record<string, HistoryEntry> = { ...localMap };
+      const toPush: HistoryEntry[] = [];
+      let localChanged = false;
+      const cloudKeys = new Set<string>();
+
+      for (const rawRow of data as CloudHistoryRow[]) {
+        const cloudEntry = fromCloudRow(rawRow);
+        cloudKeys.add(cloudEntry.storageKey);
+        const localEntry = localMap[cloudEntry.storageKey];
+
+        if (!localEntry || cloudEntry.updatedAt > (localEntry.updatedAt || 0)) {
+          mergedMap[cloudEntry.storageKey] = {
+            ...cloudEntry,
+            landscapePath: cloudEntry.landscapePath || localEntry?.landscapePath || null,
+            posterPath: cloudEntry.posterPath || localEntry?.posterPath || null,
+          };
+          localChanged = true;
+        } else if ((localEntry.updatedAt || 0) > cloudEntry.updatedAt) {
+          toPush.push({
+            ...localEntry,
+            storageKey: localEntry.storageKey || cloudEntry.storageKey,
+          });
+        }
+      }
+
+      for (const [key, localEntry] of Object.entries(localMap)) {
+        if (!cloudKeys.has(key) && localEntry?.id && localEntry?.mediaType) {
+          toPush.push({
+            ...localEntry,
+            storageKey: localEntry.storageKey || key,
+          });
+        }
+      }
+
+      if (localChanged) {
+        writeHistory(mergedMap);
+      }
+
+      if (toPush.length > 0) {
+        const { error: upsertError } = await supabase
+          .from('watch_history')
+          .upsert(
+            toPush.map((entry) => toCloudPayload(user.id, entry)),
+            { onConflict: 'user_id,storage_key' }
+          );
+        if (upsertError) {
+          console.error('Failed to push local watch history to cloud:', upsertError);
+        }
+      }
+    } catch (e) {
+      console.error('Watch history sync failed:', e);
+    } finally {
+      activeCloudSync = null;
     }
-  } catch (e) {
-    console.error('Watch history sync failed:', e);
-  }
+  })();
+
+  return activeCloudSync;
 }
 
 export async function removeHistoryEntry(storageKey: string): Promise<void> {
@@ -198,11 +217,15 @@ export async function removeHistoryEntry(storageKey: string): Promise<void> {
     const user = session?.user;
     if (!user) return;
 
-    await supabase
+    const { error } = await supabase
       .from('watch_history')
       .delete()
       .eq('user_id', user.id)
       .eq('storage_key', storageKey);
+
+    if (error) {
+      console.error('Failed to delete cloud watch history entry:', error);
+    }
   } catch (e) {
     console.error('Failed to delete cloud watch history entry:', e);
   }

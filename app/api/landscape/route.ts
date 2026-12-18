@@ -29,9 +29,18 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ landscapePath: null });
       }
 
-      const movieData = await movieRes.json();
+      const movieData = (await movieRes.json()) as {
+        backdrop_path?: string | null;
+        poster_path?: string | null;
+        vote_average?: number | null;
+      };
       return NextResponse.json({
         landscapePath: movieData.backdrop_path || movieData.poster_path || null,
+        posterPath: movieData.poster_path || null,
+        voteAverage:
+          typeof movieData.vote_average === 'number'
+            ? movieData.vote_average
+            : null,
       });
     }
 
@@ -51,6 +60,7 @@ export async function GET(req: NextRequest) {
       ? ((await showRes.json()) as {
           backdrop_path?: string | null;
           poster_path?: string | null;
+          vote_average?: number | null;
         })
       : null;
     const seasonData = seasonRes.ok
@@ -72,7 +82,14 @@ export async function GET(req: NextRequest) {
       showData?.poster_path ||
       null;
 
-    return NextResponse.json({ landscapePath });
+    return NextResponse.json({
+      landscapePath,
+      posterPath: showData?.poster_path || null,
+      voteAverage:
+        typeof showData?.vote_average === 'number'
+          ? showData.vote_average
+          : null,
+    });
   } catch (error) {
     console.error('Error fetching landscape thumbnail path:', error);
     return NextResponse.json({ landscapePath: null });

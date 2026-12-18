@@ -4,13 +4,12 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { makeKey, readHistory } from '@/lib/watchHistory';
@@ -26,28 +25,31 @@ export interface MiniPlayerSession {
   href: string;
 }
 
-export interface RegisteredPlayerSession {
-  resolvedUrl: string;
-  sessionKey: string;
-  isMini: boolean;
-  toggleMini: () => void;
+interface ActivateSessionInput {
+  embedUrl: string;
+  title: string;
+  mediaId?: string | number;
+  mediaType?: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
+  href: string;
 }
 
 interface MiniPlayerContextValue {
   session: MiniPlayerSession | null;
   isMini: boolean;
   setIsMini: (mini: boolean) => void;
+  toggleMini: (input: ActivateSessionInput) => void;
   closePlayer: () => void;
   setDockTarget: (target: HTMLDivElement | null, expectedSessionKey: string) => void;
-  registerSession: (input: {
+  getSessionMeta: (input: {
     embedUrl: string;
-    title: string;
     mediaId?: string | number;
     mediaType?: 'movie' | 'tv';
     season?: number;
     episode?: number;
-    href: string;
-  }) => RegisteredPlayerSession;
+  }) => { sessionKey: string; resolvedUrl: string };
+  activateSession: (input: ActivateSessionInput) => void;
 }
 
 const MiniPlayerContext = createContext<MiniPlayerContextValue | null>(null);
@@ -75,6 +77,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const [dockSessionKey, setDockSessionKey] = useState<string>('');
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const playerShellRef = useRef<HTMLDivElement | null>(null);
   const initialProgressCacheRef = useRef<Record<string, number | null>>({});
 
   const resolveResumeUrl = useCallback(
@@ -134,7 +137,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const buildSessionMeta = useCallback(
+  const getSessionMeta = useCallback(
     (input: {
       embedUrl: string;
       mediaId?: string | number;
@@ -169,13 +172,6 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
     return pathname === session.href;
   }, [session, pathname, searchParams]);
 
-  useEffect(() => {
-    if (!session) return;
-    if (!isOnActiveWatchRoute && !isMini) {
-      setIsMiniState(true);
-    }
-  }, [session, isOnActiveWatchRoute, isMini]);
-
   const setIsMini = useCallback((mini: boolean) => {
     setIsMiniState(mini);
   }, []);
@@ -189,75 +185,71 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
 
   const setDockTarget = useCallback(
     (target: HTMLDivElement | null, expectedSessionKey: string) => {
-      setDockTargetState((prev) => (target ? target : prev === target ? null : prev));
       if (target) {
+        setDockTargetState(target);
         setDockSessionKey(expectedSessionKey);
-      } else if (dockSessionKey === expectedSessionKey) {
-        setDockTargetState(null);
-        setDockSessionKey('');
+      } else {
+        setDockSessionKey((prevKey) => {
+          if (prevKey === expectedSessionKey) {
+            setDockTargetState(null);
+            return '';
+          }
+          return prevKey;
+        });
       }
     },
-    [dockSessionKey]
+    []
   );
 
-  const activateSession = useCallback((nextSession: MiniPlayerSession) => {
-    setSession((prev) => {
-      if (
-        prev &&
-        prev.sessionKey === nextSession.sessionKey &&
-        prev.embedUrl === nextSession.embedUrl
-      ) {
-        return prev;
-      }
-      return nextSession;
-    });
-  }, []);
-
-  const registerSession = useCallback(
-    (input: {
-      embedUrl: string;
-      title: string;
-      mediaId?: string | number;
-      mediaType?: 'movie' | 'tv';
-      season?: number;
-      episode?: number;
-      href: string;
-    }): RegisteredPlayerSession => {
-      const { resolvedUrl, sessionKey } = buildSessionMeta(input);
-      return {
-        resolvedUrl,
-        sessionKey,
-        isMini: session?.sessionKey === sessionKey ? isMini : false,
-        toggleMini: () => {
-          activateSession({
-            sessionKey,
-            embedUrl: resolvedUrl,
-            title: input.title,
-            mediaId: input.mediaId,
-            mediaType: input.mediaType,
-            season: input.season,
-            episode: input.episode,
-            href: input.href,
-          });
-          setIsMiniState((prev) =>
-            session?.sessionKey === sessionKey ? !prev : true
-          );
-        },
-      };
+  const activateSession = useCallback(
+    (input: ActivateSessionInput) => {
+      const { resolvedUrl, sessionKey } = getSessionMeta(input);
+      // Opening or returning to a watch page always docks into the main player
+      setIsMiniState(false);
+      setSession((prev) => {
+        if (prev && prev.sessionKey === sessionKey) {
+          // Keep active iframe URL stable if the same title/episode is already mounted
+          if (prev.title === input.title && prev.href === input.href) {
+            return prev;
+          }
+          return { ...prev, title: input.title, href: input.href };
+        }
+        return {
+          sessionKey,
+          embedUrl: resolvedUrl,
+          title: input.title,
+          mediaId: input.mediaId,
+          mediaType: input.mediaType,
+          season: input.season,
+          episode: input.episode,
+          href: input.href,
+        };
+      });
     },
-    [buildSessionMeta, session, isMini, activateSession]
+    [getSessionMeta]
   );
 
-  const value = useMemo<MiniPlayerContextValue>(
-    () => ({
-      session,
-      isMini,
-      setIsMini,
-      closePlayer,
-      setDockTarget,
-      registerSession,
-    }),
-    [session, isMini, setIsMini, closePlayer, setDockTarget, registerSession]
+  const toggleMini = useCallback(
+    (input: ActivateSessionInput) => {
+      const { resolvedUrl, sessionKey } = getSessionMeta(input);
+      setSession((prev) => {
+        if (prev && prev.sessionKey === sessionKey) {
+          return prev;
+        }
+        return {
+          sessionKey,
+          embedUrl: resolvedUrl,
+          title: input.title,
+          mediaId: input.mediaId,
+          mediaType: input.mediaType,
+          season: input.season,
+          episode: input.episode,
+          href: input.href,
+        };
+      });
+      setIsMiniState((prev) => !prev);
+    },
+    [getSessionMeta]
   );
 
   const canDockInPage =
@@ -267,57 +259,131 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
     Boolean(dockTarget) &&
     dockSessionKey === session?.sessionKey;
 
-  const iframeElement = session ? (
-    <iframe
-      key={session.sessionKey}
-      ref={iframeRef}
-      src={session.embedUrl}
-      className="w-full h-full border-0"
-      allowFullScreen
-      allow="encrypted-media; autoplay *; fullscreen *; picture-in-picture *"
-      title={session.title}
-    />
-  ) : null;
+  // Position the SINGLE persistent iframe container over dockTarget without remounting it
+  useLayoutEffect(() => {
+    const shell = playerShellRef.current;
+    if (!shell) return;
+
+    if (!canDockInPage || !dockTarget) {
+      shell.style.top = '';
+      shell.style.left = '';
+      shell.style.width = '';
+      shell.style.height = '';
+      return;
+    }
+
+    let rafId = 0;
+
+    const syncBounds = () => {
+      if (!playerShellRef.current || !dockTarget) return;
+      const rect = dockTarget.getBoundingClientRect();
+      playerShellRef.current.style.top = `${rect.top}px`;
+      playerShellRef.current.style.left = `${rect.left}px`;
+      playerShellRef.current.style.width = `${rect.width}px`;
+      playerShellRef.current.style.height = `${rect.height}px`;
+    };
+
+    const scheduleSync = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(syncBounds);
+    };
+
+    syncBounds();
+
+    const observer = new ResizeObserver(scheduleSync);
+    observer.observe(dockTarget);
+    observer.observe(document.documentElement);
+
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync, { passive: true });
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+      window.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+    };
+  }, [canDockInPage, dockTarget]);
+
+  const value = useMemo<MiniPlayerContextValue>(
+    () => ({
+      session,
+      isMini,
+      setIsMini,
+      toggleMini,
+      closePlayer,
+      setDockTarget,
+      getSessionMeta,
+      activateSession,
+    }),
+    [
+      session,
+      isMini,
+      setIsMini,
+      toggleMini,
+      closePlayer,
+      setDockTarget,
+      getSessionMeta,
+      activateSession,
+    ]
+  );
+
+  const showFloatingChrome = Boolean(session) && !canDockInPage;
 
   return (
     <MiniPlayerContext.Provider value={value}>
       {children}
 
-      {session && canDockInPage && dockTarget
-        ? createPortal(iframeElement, dockTarget)
-        : null}
-
-      {session && (!canDockInPage || isMini) ? (
+      {/* Single persistent player container: NEVER unmounts/remounts across docked <-> mini switches */}
+      {session && (
         <div
+          ref={playerShellRef}
           style={{ transform: 'translate3d(0, 0, 0)' }}
-          className="fixed bottom-20 xl:bottom-4 right-4 sm:right-6 z-50 w-72 sm:w-96 bg-neutral-950 rounded-2xl overflow-hidden border border-[#0529f5]/60 shadow-2xl shadow-black/90 flex flex-col-reverse"
+          className={
+            showFloatingChrome
+              ? 'fixed bottom-20 xl:bottom-4 right-4 sm:right-6 z-50 w-72 sm:w-96 bg-neutral-950 rounded-2xl overflow-hidden border border-[#0529f5]/60 shadow-2xl shadow-black/90 flex flex-col-reverse'
+              : 'fixed z-20 bg-neutral-950 rounded-2xl overflow-hidden shadow-2xl flex flex-col'
+          }
         >
-          <div className="w-full aspect-video bg-black">{iframeElement}</div>
-
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-neutral-900/95 border-b border-white/10">
-            <span className="text-[11px] font-semibold text-neutral-200 truncate">
-              {session.title}
-            </span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Link
-                href={session.href}
-                onClick={() => setIsMiniState(false)}
-                className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-[#0529f5] hover:text-white text-neutral-200 border border-white/10 transition-colors"
-              >
-                Watch
-              </Link>
-              <button
-                type="button"
-                onClick={closePlayer}
-                aria-label="Close mini player"
-                className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-red-600 text-neutral-200 border border-white/10 transition-colors cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
+          {/* Child 0 is always the iframe wrapper so toggling the mini bar never remounts the iframe */}
+          <div className={showFloatingChrome ? 'w-full aspect-video bg-black' : 'w-full h-full bg-black'}>
+            <iframe
+              key={session.sessionKey}
+              ref={iframeRef}
+              src={session.embedUrl}
+              className="w-full h-full border-0"
+              allowFullScreen
+              allow="encrypted-media; autoplay *; fullscreen *; picture-in-picture *"
+              title={session.title}
+            />
           </div>
+
+          {showFloatingChrome && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-neutral-900/95 border-b border-white/10">
+              <span className="text-[11px] font-semibold text-neutral-200 truncate">
+                {session.title}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Link
+                  href={session.href}
+                  onClick={() => setIsMiniState(false)}
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-[#0529f5] hover:text-white text-neutral-200 border border-white/10 transition-colors"
+                >
+                  Watch
+                </Link>
+                <button
+                  type="button"
+                  onClick={closePlayer}
+                  aria-label="Close mini player"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 hover:bg-red-600 text-neutral-200 border border-white/10 transition-colors cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      ) : null}
+      )}
     </MiniPlayerContext.Provider>
   );
 }
