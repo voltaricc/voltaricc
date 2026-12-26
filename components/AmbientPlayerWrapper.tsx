@@ -120,6 +120,7 @@ export default function AmbientPlayerWrapper({
   const {
     session: activeSession,
     isMini: globalIsMini,
+    setIsMini,
     getSessionMeta,
     activateSession,
     toggleMini: contextToggleMini,
@@ -178,9 +179,11 @@ export default function AmbientPlayerWrapper({
   // Register the main player slot element so the persistent iframe docks directly over it
   useEffect(() => {
     if (!isClient) return;
-    setDockTarget(dockRef.current, sessionKey);
+    const el = dockRef.current;
+    if (!el) return;
+    setDockTarget(el, sessionKey);
     return () => {
-      setDockTarget(null, sessionKey);
+      setDockTarget(null, sessionKey, el);
     };
   }, [isClient, sessionKey, setDockTarget]);
 
@@ -538,7 +541,7 @@ export default function AmbientPlayerWrapper({
               </p>
               <button
                 type="button"
-                onClick={toggleMini}
+                onClick={() => setIsMini(false)}
                 className="px-4 py-2 rounded-full text-xs font-semibold bg-[#0529f5] hover:bg-[#1e3fff] text-white transition-colors cursor-pointer shadow-lg"
               >
                 Dock Back to Player
