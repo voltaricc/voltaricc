@@ -43,6 +43,52 @@ body {
   animation: voltarix-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Synchronized revolving rim glow for floating bars during page loads */
+@keyframes voltarix-bar-spin {
+  to {
+    transform: translate3d(-50%, -50%, 0) rotate(360deg);
+  }
+}
+
+.bar-glow-active {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 0 14px rgba(255, 255, 255, 0.12),
+    0 16px 40px rgba(0, 0, 0, 0.8);
+}
+
+.bar-glow-ring {
+  padding: 1.5px;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.bar-glow-beam {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 112%;
+  height: 240%;
+  transform: translate3d(-50%, -50%, 0) rotate(0deg);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 100deg,
+    rgba(255, 255, 255, 0.25) 130deg,
+    rgba(255, 255, 255, 0.8) 155deg,
+    transparent 178deg 280deg,
+    rgba(255, 255, 255, 0.25) 310deg,
+    rgba(255, 255, 255, 0.8) 335deg,
+    transparent 358deg
+  );
+  animation: voltarix-bar-spin 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -50,6 +96,11 @@ body {
 
   .animate-fade-in {
     animation: none;
+  }
+
+  .bar-glow-beam {
+    animation: none;
+    background: rgba(255, 255, 255, 0.35);
   }
 }
 
